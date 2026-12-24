@@ -1,0 +1,385 @@
+//! One benchmark run. Events are appended to a list that the browser polls.
+use crate::adb::Adb;
+use crate::probe::{binary_for, hide_model, parse_probe, plan_modes, PROBE};
+use crate::{util, Bins, Sample, SCHEMA, VERSION};
+use serde_json::{json, Map, Value};
+use std::io::{BufRead, BufReader, Read};
+use std::process::Child;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+const REMOTE_DIR: &str = "/data/local/tmp/pocketlattice";
+
+pub fn profiles() -> Value {
+    json!({
+        "quick": {"iterations": 150, "repeats": 1, "cooldown_s": 4, "label": "Quick", "about": "about 1 minute"},
+        "standard": {"iterations": 300, "repeats": 2, "cooldown_s": 8, "label": "Standard", "about": "about 3 minutes"},
+        "thorough": {"iterations": 500, "repeats": 3, "cooldown_s": 12, "label": "Thorough", "about": "about 6 minutes"},
+    })
+}
+
+enum Stop {
+    Cancelled,
+    Failed(String),
+}
+
+pub struct Run {
+    pub events: Mutex<Vec<Value>>,
+    pub status: Mutex<&'static str>,
+    pub result: Mutex<Option<Value>>,
+    pub file: Mutex<Option<String>>,
+    pub demo: bool,
+    cancelled: AtomicBool,
+    child: Mutex<Option<Child>>,
+}
+
+impl Run {
+    pub fn start(adb: Arc<Adb>, device: Option<String>, profile: String, demo: bool, credit: String, hide: bool) -> Arc<Run> {
+        let run = Arc::new(Run {
+            events: Mutex::new(Vec::new()),
+            status: Mutex::new("running"),
+            result: Mutex::new(None),
+            file: Mutex::new(None),
+            demo,
+            cancelled: AtomicBool::new(false),
+            child: Mutex::new(None),
+        });
+        let r = run.clone();
+        std::thread::spawn(move || {
+            let outcome = if demo { r.replay() } else { r.measure(&adb, device.as_deref().unwrap_or(""), &profile, credit.trim(), hide) };
+            match outcome {
+                Ok(()) => {}
+                Err(Stop::Cancelled) => { *r.status.lock().unwrap() = "cancelled"; r.emit("cancelled", json!({})); }
+                Err(Stop::Failed(message)) => { *r.status.lock().unwrap() = "error"; r.emit("error", json!({"message": message})); }
+            }
+        });
+        run
+    }
+
+    pub fn status(&self) -> &'static str {
+        *self.status.lock().unwrap()
+    }
+
+    fn emit(&self, kind: &str, data: Value) {
+        let mut events = self.events.lock().unwrap();
+        let mut obj = Map::new();
+        obj.insert("i".into(), json!(events.len()));
+        obj.insert("kind".into(), json!(kind));
+        if let Value::Object(fields) = data {
+            obj.extend(fields);
+        }
+        events.push(Value::Object(obj));
+    }
+
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+        if let Some(child) = self.child.lock().unwrap().as_mut() {
+            let _ = child.kill();
+        }
+    }
+
+    fn stopped(&self) -> Result<(), Stop> {
+        if self.cancelled.load(Ordering::SeqCst) { Err(Stop::Cancelled) } else { Ok(()) }
+    }
+
+    /// Sleep in small steps so that a cancel is noticed quickly.
+    fn pause(&self, seconds: f64) -> Result<(), Stop> {
+        let mut left = seconds;
+        while left > 0.0 {
+            self.stopped()?;
+            std::thread::sleep(Duration::from_millis(50));
+            left -= 0.05;
+        }
+        self.stopped()
+    }
+
+    fn battery(&self, adb: &Adb, dev: &str) -> Value {
+        let out = adb.shell(dev, "dumpsys battery | grep temperature", Duration::from_secs(10)).stdout;
+        let digits: String = out.chars().filter(|c| c.is_ascii_digit()).collect();
+        digits.parse::<f64>().map(|t| json!(t / 10.0)).unwrap_or(Value::Null)
+    }
+
+    // ---------------------------------------------------------------- a real phone
+    fn measure(&self, adb: &Adb, dev: &str, profile: &str, credit: &str, hide: bool) -> Result<(), Stop> {
+        let result = self.measure_inner(adb, dev, profile, credit, hide);
+        // always remove the benchmark from the phone, whatever happened
+        let cleaned = adb.shell(dev, &format!("rm -rf {REMOTE_DIR}"), Duration::from_secs(15)).ok;
+        self.emit("cleanup", json!({"text": if cleaned { "Benchmark removed from the phone" } else { "Could not confirm removal; delete /data/local/tmp/pocketlattice if it exists" }}));
+        if result.is_ok() {
+            *self.status.lock().unwrap() = "done";
+            self.emit("done", json!({"file": self.file.lock().unwrap().clone()}));
+        }
+        result
+    }
+
+    fn measure_inner(&self, adb: &Adb, dev: &str, profile: &str, credit: &str, hide: bool) -> Result<(), Stop> {
+        let all = profiles();
+        let prof = &all[profile];
+        let (iterations, repeats, cooldown) = (prof["iterations"].as_u64().unwrap_or(300), prof["repeats"].as_u64().unwrap_or(1), prof["cooldown_s"].as_f64().unwrap_or(8.0));
+
+        self.emit("phase", json!({"name": "inspect", "text": "Reading device information"}));
+        let mut probe = parse_probe(&adb.shell(dev, PROBE, Duration::from_secs(30)).stdout);
+        if hide {
+            hide_model(&mut probe); // from here on the phone's name exists nowhere in this run
+        }
+        let abi = probe["device"]["abi"].as_str().unwrap_or("").to_string();
+        let name = binary_for(&abi).ok_or_else(|| Stop::Failed(format!("This phone reports the processor type '{abi}', which PocketLattice has no benchmark for yet.")))?;
+        let binary = Bins::get(name).ok_or_else(|| Stop::Failed(format!("The benchmark for {abi} is missing from this build of PocketLattice.")))?;
+        let sha = util::sha256_hex(&binary.data);
+        let modes = plan_modes(probe["device"]["cores"].as_array().map(|v| v.as_slice()).unwrap_or(&[]), probe["has_taskset"].as_bool().unwrap_or(false));
+        let total = modes.len() as u64 * repeats;
+        self.emit("plan", json!({"device": probe["device"], "modes": modes, "repeats": repeats, "iterations": iterations, "total_runs": total}));
+
+        self.emit("phase", json!({"name": "push", "text": "Copying the benchmark to the phone's temporary folder"}));
+        let local = std::env::temp_dir().join(format!("pocketlattice-{}", util::hex(&util::random_bytes(6))));
+        std::fs::write(&local, &binary.data).map_err(|e| Stop::Failed(format!("Could not prepare the benchmark on this computer: {e}")))?;
+        adb.shell(dev, &format!("rm -rf {REMOTE_DIR}; mkdir -p {REMOTE_DIR}"), Duration::from_secs(20));
+        let pushed = adb.push(dev, &local, &format!("{REMOTE_DIR}/pqbench"));
+        let _ = std::fs::remove_file(&local);
+        if !pushed.ok {
+            let why = if pushed.stderr.trim().is_empty() { pushed.stdout } else { pushed.stderr };
+            return Err(Stop::Failed(format!("Could not copy the benchmark to the phone: {}", why.trim().chars().take(200).collect::<String>())));
+        }
+        adb.shell(dev, &format!("chmod 755 {REMOTE_DIR}/pqbench"), Duration::from_secs(15));
+
+        let mut runs: Vec<Value> = Vec::new();
+        let mut meta = Map::new();
+        let mut done = 0u64;
+        for rep in 1..=repeats {
+            for m in &modes {
+                self.stopped()?;
+                let mode = m["mode"].as_str().unwrap_or("unpinned");
+                let before = self.battery(adb, dev);
+                self.emit("run_start", json!({"mode": mode, "cpu": m["cpu"], "rep": rep, "index": done, "total": total, "battery_temp_c": before}));
+                let prefix = m["cpu"].as_u64().map(|c| format!("taskset {:x} ", 1u64 << c)).unwrap_or_default();
+                let script = format!("# pocketlattice:run\ncd {REMOTE_DIR} && {prefix}./pqbench {iterations} {mode}-{rep}");
+                let (ops, err) = self.stream(adb, dev, &script, mode, rep, &mut meta)?;
+                let after = self.battery(adb, dev);
+                if ops.is_empty() {
+                    self.emit("run_end", json!({"mode": mode, "rep": rep, "ok": false, "reason": if err.is_empty() { "no output".to_string() } else { err }}));
+                } else {
+                    runs.push(json!({"mode": mode, "cpu": m["cpu"], "rep": rep, "battery_temp_c_before": before, "battery_temp_c_after": after, "ops": ops}));
+                    self.emit("run_end", json!({"mode": mode, "rep": rep, "ok": true, "battery_temp_c": after}));
+                }
+                done += 1;
+                if done < total {
+                    self.emit("cooldown", json!({"seconds": cooldown}));
+                    self.pause(cooldown)?;
+                }
+            }
+        }
+        if runs.is_empty() {
+            return Err(Stop::Failed("The benchmark produced no measurements on this phone.".into()));
+        }
+
+        let mut benchmark = Map::new();
+        benchmark.insert("binary_sha256".into(), json!(sha));
+        benchmark.extend(meta);
+        let mut result = json!({
+            "schema": SCHEMA, "tool_version": VERSION, "run_id": util::uuid4(), "created_utc": util::utc_iso(), "demo": false,
+            "profile": profile, "host_os": host_os(), "device": probe["device"], "benchmark": benchmark, "modes": modes,
+            "summary": summarise(&runs), "runs": runs,
+        });
+        if hide {
+            result["anonymised"] = json!(true);
+        }
+        if !credit.is_empty() {
+            result["credit"] = json!(credit.chars().take(80).collect::<String>());
+        }
+        let slug: String = format!("{}-{}", probe["device"]["manufacturer"].as_str().unwrap_or(""), probe["device"]["model"].as_str().unwrap_or(""))
+            .chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
+        let slug = slug.trim_matches('-');
+        let file = format!("pocketlattice-{}-{}.json", if slug.is_empty() { "device" } else { slug }, util::utc_compact());
+        std::fs::create_dir_all("results").and_then(|_| std::fs::write(std::path::Path::new("results").join(&file), result.to_string()))
+            .map_err(|e| Stop::Failed(format!("The measurement finished but the results file could not be saved: {e}")))?;
+        *self.result.lock().unwrap() = Some(result);
+        *self.file.lock().unwrap() = Some(file);
+        Ok(())
+    }
+
+    /// Run the benchmark and follow its output: one JSON object per line.
+    fn stream(&self, adb: &Adb, dev: &str, script: &str, mode: &str, rep: u64, meta: &mut Map<String, Value>) -> Result<(Map<String, Value>, String), Stop> {
+        let mut child = adb.spawn_shell(dev, script).map_err(Stop::Failed)?;
+        let stdout = child.stdout.take();
+        let mut stderr = child.stderr.take();
+        *self.child.lock().unwrap() = Some(child);
+        let mut ops = Map::new();
+        let mut err = String::new();
+        if let Some(out) = stdout {
+            for line in BufReader::new(out).lines() {
+                let Ok(line) = line else { break };
+                let line = line.trim();
+                if !line.starts_with('{') {
+                    if !line.is_empty() { err = line.chars().take(200).collect(); }
+                    continue;
+                }
+                let Ok(Value::Object(mut msg)) = serde_json::from_str::<Value>(line) else { continue };
+                match msg.remove("type").as_ref().and_then(|t| t.as_str()) {
+                    Some("start") => {
+                        for key in ["openssl", "body_bytes", "iterations"] {
+                            if let Some(v) = msg.get(key) { meta.insert(key.into(), v.clone()); }
+                        }
+                    }
+                    Some("op") => {
+                        let Some(Value::String(name)) = msg.remove("name") else { continue };
+                        let mut event = Map::new();
+                        event.insert("mode".into(), json!(mode));
+                        event.insert("rep".into(), json!(rep));
+                        event.insert("name".into(), json!(name));
+                        event.extend(msg.clone());
+                        self.emit("op", Value::Object(event));
+                        ops.insert(name, Value::Object(msg));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if let Some(mut child) = self.child.lock().unwrap().take() {
+            let _ = child.wait();
+        }
+        if ops.is_empty() && err.is_empty() {
+            if let Some(e) = stderr.as_mut() {
+                let mut s = String::new();
+                let _ = e.take(2000).read_to_string(&mut s);
+                err = s.trim().chars().take(200).collect();
+            }
+        }
+        self.stopped()?;
+        Ok((ops, err))
+    }
+
+    // ---------------------------------------------------------------- the recorded run
+    fn replay(&self) -> Result<(), Stop> {
+        let file = Sample::get("demo-run.json").ok_or_else(|| Stop::Failed("The demo recording is missing from this build.".into()))?;
+        let mut rec: Value = serde_json::from_slice(&file.data).map_err(|e| Stop::Failed(format!("The demo recording could not be read: {e}")))?;
+        let runs = rec["runs"].as_array().cloned().unwrap_or_default();
+        let total = runs.len();
+        let repeats = runs.iter().filter_map(|r| r["rep"].as_u64()).max().unwrap_or(1);
+        self.emit("phase", json!({"name": "inspect", "text": "Reading device information"}));
+        self.pause(0.7)?;
+        self.emit("plan", json!({"device": rec["device"], "modes": rec["modes"], "repeats": repeats, "iterations": rec["benchmark"]["iterations"], "total_runs": total}));
+        self.emit("phase", json!({"name": "push", "text": "Copying the benchmark to the phone's temporary folder"}));
+        self.pause(0.9)?;
+        for (index, run) in runs.iter().enumerate() {
+            self.emit("run_start", json!({"mode": run["mode"], "cpu": run["cpu"], "rep": run["rep"], "index": index, "total": total, "battery_temp_c": run["battery_temp_c_before"]}));
+            if let Some(ops) = run["ops"].as_object() {
+                for (name, op) in ops {
+                    self.pause(0.16)?;
+                    let mut event = Map::new();
+                    event.insert("mode".into(), run["mode"].clone());
+                    event.insert("rep".into(), run["rep"].clone());
+                    event.insert("name".into(), json!(name));
+                    if let Value::Object(fields) = op { event.extend(fields.clone()); }
+                    self.emit("op", Value::Object(event));
+                }
+            }
+            self.emit("run_end", json!({"mode": run["mode"], "rep": run["rep"], "ok": true, "battery_temp_c": run["battery_temp_c_after"]}));
+            if index + 1 < total {
+                self.emit("cooldown", json!({"seconds": 1.2}));
+                self.pause(1.2)?;
+            }
+        }
+        rec["demo"] = json!(true);
+        *self.result.lock().unwrap() = Some(rec);
+        *self.file.lock().unwrap() = Some("pocketlattice-demo.json".into());
+        *self.status.lock().unwrap() = "done";
+        self.emit("cleanup", json!({"text": "Benchmark removed from the phone"}));
+        self.emit("done", json!({"file": "pocketlattice-demo.json"}));
+        Ok(())
+    }
+}
+
+fn host_os() -> &'static str {
+    if cfg!(windows) { "Windows" } else if cfg!(target_os = "macos") { "Darwin" } else { "Linux" }
+}
+
+fn median(mut v: Vec<f64>) -> f64 {
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let n = v.len();
+    if n == 0 { 0.0 } else if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 }
+}
+
+/// Per mode and operation: the median of the runs' medians, their range, and the worst 99th percentile.
+pub fn summarise(runs: &[Value]) -> Value {
+    let mut out = Map::new();
+    let mut modes: Vec<&str> = Vec::new();
+    for r in runs {
+        if let Some(m) = r["mode"].as_str() { if !modes.contains(&m) { modes.push(m); } }
+    }
+    for mode in modes {
+        let sel: Vec<&Value> = runs.iter().filter(|r| r["mode"] == mode).collect();
+        let mut per_op = Map::new();
+        if let Some(first) = sel.first().and_then(|r| r["ops"].as_object()) {
+            for op in first.keys() {
+                let meds: Vec<f64> = sel.iter().filter_map(|r| r["ops"][op]["median_us"].as_f64()).collect();
+                let p99 = sel.iter().filter_map(|r| r["ops"][op]["p99_us"].as_f64()).fold(f64::MIN, f64::max);
+                let (lo, hi) = (meds.iter().cloned().fold(f64::MAX, f64::min), meds.iter().cloned().fold(f64::MIN, f64::max));
+                per_op.insert(op.clone(), json!({"median_us": median(meds.clone()), "min_run_median_us": lo, "max_run_median_us": hi, "p99_us": p99, "runs": meds.len()}));
+            }
+        }
+        out.insert(mode.to_string(), Value::Object(per_op));
+    }
+    Value::Object(out)
+}
+
+/// Check that a results file has the shape PocketLattice writes. Returns a short description or the first problem.
+pub fn validate(result: &Value) -> Result<String, String> {
+    if result["schema"] != SCHEMA { return Err(format!("schema is {} and not \"{SCHEMA}\"", result["schema"])); }
+    for key in ["run_id", "created_utc", "device", "benchmark", "runs", "summary"] {
+        if result.get(key).is_none() { return Err(format!("the field \"{key}\" is missing")); }
+    }
+    let device = &result["device"];
+    if device["model"].as_str().unwrap_or("").is_empty() { return Err("device.model is empty".into()); }
+    let runs = result["runs"].as_array().ok_or("runs is not a list")?;
+    if runs.is_empty() { return Err("there are no runs".into()); }
+    let mut calls = 0u64;
+    for (i, run) in runs.iter().enumerate() {
+        let ops = run["ops"].as_object().ok_or(format!("run {i} has no operations"))?;
+        for needed in ["pq-768-65|attest", "classical|attest", "ML-DSA-65|sign", "ML-KEM-768|encaps"] {
+            if !ops.contains_key(needed) { return Err(format!("run {i} lacks the operation {needed}")); }
+        }
+        for (name, op) in ops {
+            let n = op["n"].as_u64().ok_or(format!("run {i}, {name}: n is missing"))?;
+            let samples = op["samples_ns"].as_array().ok_or(format!("run {i}, {name}: samples are missing"))?;
+            if samples.len() as u64 != n { return Err(format!("run {i}, {name}: {} samples for n = {n}", samples.len())); }
+            let med = op["median_us"].as_f64().ok_or(format!("run {i}, {name}: median is missing"))?;
+            let mut s: Vec<f64> = samples.iter().filter_map(|v| v.as_f64()).map(|v| v / 1000.0).collect();
+            if s.len() as u64 != n || s.iter().any(|v| *v <= 0.0) { return Err(format!("run {i}, {name}: a sample is not a positive number")); }
+            s.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            let recomputed = s[((n - 1) as f64 * 0.5) as usize];
+            if (recomputed - med).abs() > 0.02 + med * 1e-3 { return Err(format!("run {i}, {name}: stated median {med} does not match the samples ({recomputed:.2})")); }
+            calls += n;
+        }
+    }
+    let text = result.to_string().to_lowercase();
+    for forbidden in ["serialno", "imei", "\"serial\""] {
+        if text.contains(forbidden) { return Err(format!("the file contains \"{forbidden}\", which PocketLattice never writes")); }
+    }
+    Ok(format!("{} {} · Android {} · {} runs · {} timed calls", device["manufacturer"].as_str().unwrap_or(""), device["model"].as_str().unwrap_or(""), device["android_release"].as_str().unwrap_or("?"), runs.len(), calls))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn summary_is_the_median_of_runs() {
+        let runs: Vec<Value> = [(10.0, 50.0), (12.0, 40.0), (11.0, 90.0)].iter().map(|(m, p)| json!({"mode": "fast", "ops": {"a": {"median_us": m, "p99_us": p}}})).collect();
+        let s = &summarise(&runs)["fast"]["a"];
+        assert_eq!((s["median_us"].as_f64(), s["min_run_median_us"].as_f64(), s["max_run_median_us"].as_f64(), s["p99_us"].as_f64(), s["runs"].as_u64()), (Some(11.0), Some(10.0), Some(12.0), Some(90.0), Some(3)));
+    }
+
+    #[test]
+    fn the_demo_recording_is_valid() {
+        let rec: Value = serde_json::from_slice(&Sample::get("demo-run.json").unwrap().data).unwrap();
+        validate(&rec).unwrap();
+    }
+
+    #[test]
+    fn a_tampered_file_is_rejected() {
+        let mut rec: Value = serde_json::from_slice(&Sample::get("demo-run.json").unwrap().data).unwrap();
+        rec["runs"][0]["ops"]["pq-768-65|attest"]["median_us"] = json!(1.0);
+        assert!(validate(&rec).is_err());
+    }
+}

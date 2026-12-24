@@ -1,0 +1,29 @@
+[package]
+name = "pocketlattice"
+version = "1.0.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Measure post-quantum cryptography on your own Android phone"
+authors = ["Mirza Samad Ahmed Baig", "Syeda Anshrah Gillani"]
+repository = "https://github.com/Mirza-Samad-Ahmed-Baig/pocketlattice"
+readme = "README.md"
+
+[[bin]]
+name = "pocketlattice"
+path = "src/main.rs"
+
+[dependencies]
+tiny_http = "0.12"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+getrandom = "0.2"
+rust-embed = { version = "8", features = ["debug-embed", "include-exclude"] }
+open = "5"
+ureq = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

@@ -1,0 +1,25 @@
+{
+  "note": "Built from the contributed measurements in community/ by `pocketlattice reference`.",
+  "devices": [
+    {
+      "id": "0046ff53-4c87-4457-9fef-3b7b3e838a90-fast",
+      "run_id": "0046ff53-4c87-4457-9fef-3b7b3e838a90",
+      "label": "Mid-range Android phone, Cortex-A75",
+      "kind": "phone",
+      "detail": "8-core Arm chipset · Android 13",
+      "median_us": {
+        "pq-768-65|attest": 1568.845
+      }
+    },
+    {
+      "id": "0046ff53-4c87-4457-9fef-3b7b3e838a90-efficient",
+      "run_id": "0046ff53-4c87-4457-9fef-3b7b3e838a90",
+      "label": "Mid-range Android phone, Cortex-A55",
+      "kind": "phone",
+      "detail": "8-core Arm chipset · Android 13",
+      "median_us": {
+        "pq-768-65|attest": 2589.535
+      }
+    }
+  ]
+}

@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="pocketlattice-token" content="__POCKETLATTICE_TOKEN__">
+<meta name="color-scheme" content="dark light">
+<title>PocketLattice</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0d12'/%3E%3Cg fill='%23ece8df'%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Ccircle cx='19' cy='7' r='2'/%3E%3Ccircle cx='13' cy='17' r='2'/%3E%3Ccircle cx='23' cy='15' r='2'/%3E%3Ccircle cx='17' cy='25' r='2'/%3E%3C/g%3E%3Cpath d='M13 17 23 15M13 17 9 9' stroke='%23338ced' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#stage">Skip to the measurement</a>
+
+<header class="bar">
+  <a class="mark" href="#top" aria-label="PocketLattice, start">
+    <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><g fill="currentColor"><circle cx="8" cy="8" r="2.2"/><circle cx="19" cy="6" r="2.2"/><circle cx="13" cy="17" r="2.2"/><circle cx="24" cy="15" r="2.2"/><circle cx="18" cy="26" r="2.2"/></g><path class="mark-vec" d="M13 17 24 15M13 17 8 8" fill="none" stroke-width="2.2" stroke-linecap="round"/></svg>
+    <span class="mark-name">Pocket<em>Lattice</em></span>
+  </a>
+  <nav class="bar-links" aria-label="Project">
+    <a id="repoLink" class="quiet" hidden target="_blank" rel="noopener">Source code</a>
+    <button id="themeBtn" class="icon-btn" type="button" aria-label="Switch between dark and light">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z" fill="currentColor"/></svg>
+    </button>
+  </nav>
+</header>
+
+<main id="top">
+  <!-- ============================================================ hero -->
+  <section class="hero" aria-labelledby="heroTitle">
+    <canvas id="lattice" aria-hidden="true"></canvas>
+    <div class="hero-inner">
+      <p class="eyebrow reveal" style="--d:0">An open measurement, run by you</p>
+      <h1 id="heroTitle" class="reveal" style="--d:1">How fast is <em>post-quantum</em> cryptography on the phone in your pocket?</h1>
+      <p class="lede reveal" style="--d:2">The world is replacing the cryptography that quantum computers will break. PocketLattice times the new standards, ML-KEM and ML-DSA, on your own Android phone and hands you a small results file to add to an open set of measurements.</p>
+      <div class="hero-cta reveal" style="--d:3">
+        <button id="beginBtn" class="btn primary" type="button">Measure my phone <span aria-hidden="true">→</span></button>
+        <button id="demoBtn" class="btn ghost" type="button">Watch a recorded run</button>
+      </div>
+      <ul class="promises reveal" style="--d:4">
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v10H4zM9 20h6M12 16v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span><b>Runs on your computer.</b> Nothing is uploaded by this program.</span></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M9 7V5h6v2M7 7l1 12h8l1-12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span><b>Leaves nothing behind.</b> One file in a temporary folder, deleted when done.</span></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span><b>You see it first.</b> Read the results file before you decide to share it.</span></li>
+      </ul>
+    </div>
+    <p class="hero-note" aria-hidden="true"><span class="hn-key"></span>A lattice, drawn with a long basis and a short one. Finding the short one is the hard problem behind ML-KEM and ML-DSA.</p>
+  </section>
+
+  <!-- ============================================================ stage -->
+  <section id="stage" class="stage" aria-label="Measurement">
+    <ol class="rail" aria-label="Steps">
+      <li data-step="connect"><span class="rail-n">1</span><span class="rail-t">Connect</span></li>
+      <li data-step="measure"><span class="rail-n">2</span><span class="rail-t">Measure</span></li>
+      <li data-step="results"><span class="rail-n">3</span><span class="rail-t">Results</span></li>
+      <li data-step="share"><span class="rail-n">4</span><span class="rail-t">Share</span></li>
+    </ol>
+
+    <div class="panels">
+      <!-- ---------------------------------------------------- connect -->
+      <article class="panel" id="p-connect" data-step="connect">
+        <header class="panel-head">
+          <p class="kicker">Step 1</p>
+          <h2>Connect your phone</h2>
+          <p class="sub">A USB cable and one setting on the phone. PocketLattice checks each item for you and moves on by itself.</p>
+        </header>
+
+        <ul class="checks" id="checks">
+          <li id="ck-adb" data-state="wait">
+            <span class="ck-dot" aria-hidden="true"></span>
+            <div class="ck-body"><h3>The USB debugging tool</h3><p class="ck-msg">Looking for adb on this computer</p>
+              <div class="ck-actions" hidden>
+                <button id="adbInstallBtn" class="btn small" type="button">Download it for me</button>
+                <span class="hint">About 15 MB from Google, saved inside this folder.</span>
+              </div></div>
+          </li>
+          <li id="ck-phone" data-state="idle">
+            <span class="ck-dot" aria-hidden="true"></span>
+            <div class="ck-body"><h3>A phone on the cable</h3><p class="ck-msg">Waiting for a phone</p>
+              <details class="howto"><summary>How to turn on USB debugging</summary>
+                <ol>
+                  <li>Open <b>Settings</b>, then <b>About phone</b>.</li>
+                  <li>Tap <b>Build number</b> seven times. The phone says you are now a developer.</li>
+                  <li>Go back to Settings, open <b>Developer options</b> (often under System) and switch on <b>USB debugging</b>.</li>
+                  <li>Plug the phone into this computer and unlock it.</li>
+                </ol>
+                <p class="hint">You can switch it off again when you are done. PocketLattice reminds you.</p>
+              </details></div>
+          </li>
+          <li id="ck-auth" data-state="idle">
+            <span class="ck-dot" aria-hidden="true"></span>
+            <div class="ck-body"><h3>Permission from the phone</h3><p class="ck-msg">The phone will ask whether to allow this computer</p></div>
+          </li>
+        </ul>
+
+        <label class="switch" id="hideRow">
+          <input type="checkbox" id="hideToggle">
+          <span class="switch-track" aria-hidden="true"></span>
+          <span class="switch-text"><b>Hide this phone's model name</b><small>PocketLattice then shows and saves "Android phone" in place of the maker, model and chipset. Handy when you are presenting. Measurements with the real model are more useful to everyone.</small></span>
+        </label>
+
+        <div id="deviceCard" class="device" hidden>
+          <div class="device-art" aria-hidden="true">
+            <svg viewBox="0 0 120 220" class="phone"><rect x="6" y="4" width="108" height="212" rx="20" class="ph-body"/><rect x="13" y="12" width="94" height="196" rx="13" class="ph-screen"/><rect x="48" y="17" width="24" height="5" rx="2.5" class="ph-notch"/><g id="phCores"></g></svg>
+          </div>
+          <div class="device-info">
+            <p class="kicker" id="devMaker"></p>
+            <h3 id="devModel"></h3>
+            <dl class="facts">
+              <div><dt>Chipset</dt><dd id="devSoc"></dd></div>
+              <div><dt>Android</dt><dd id="devAndroid"></dd></div>
+              <div><dt>Processor cores</dt><dd id="devCores"></dd></div>
+              <div><dt>Battery</dt><dd id="devBattery"></dd></div>
+            </dl>
+            <p id="devWarn" class="notice" hidden></p>
+          </div>
+        </div>
+
+        <div id="startBlock" class="start" hidden>
+          <fieldset class="seg" id="profileSeg"><legend>How thorough?</legend></fieldset>
+          <details class="plain"><summary>What exactly will happen</summary>
+            <ol>
+              <li>One program, 4 MB, is copied to the phone's temporary folder <code>/data/local/tmp/pocketlattice</code>.</li>
+              <li>It runs the cryptographic operations a few hundred times each and reports how long each call took. It reads no files and needs no network.</li>
+              <li>The program is deleted from the phone.</li>
+              <li>The timings, with the phone's model, chipset and Android version, are saved on this computer for you to read.</li>
+            </ol>
+            <p class="hint">Keep the phone unlocked and on the cable while it runs.</p>
+          </details>
+          <button id="startBtn" class="btn primary" type="button">Start measuring <span aria-hidden="true">→</span></button>
+        </div>
+      </article>
+
+      <!-- ---------------------------------------------------- measure -->
+      <article class="panel" id="p-measure" data-step="measure" hidden>
+        <header class="panel-head">
+          <p class="kicker">Step 2</p>
+          <h2 id="measureTitle">Measuring</h2>
+          <p class="sub" id="measureSub">Every dot below is one call on your phone. Left is faster.</p>
+        </header>
+
+        <div class="now">
+          <div class="ring" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="ring">
+            <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" class="ring-bg"/><circle cx="60" cy="60" r="52" class="ring-fg" id="ringFg"/></svg>
+            <div class="ring-text"><b id="ringPct">0</b><span>percent</span></div>
+          </div>
+          <div class="now-text">
+            <p class="now-phase" id="nowPhase">Getting ready</p>
+            <p class="now-detail" id="nowDetail">&nbsp;</p>
+            <div class="now-meta"><span id="nowTemp"></span><span id="nowRun"></span></div>
+          </div>
+          <button id="cancelBtn" class="btn ghost small" type="button">Stop</button>
+        </div>
+
+        <div class="trace" id="trace" aria-label="Timings of each operation as they arrive"></div>
+        <div class="trace-axis" id="traceAxis" aria-hidden="true"></div>
+        <p class="legend" aria-hidden="true"><span><i class="sw pq"></i>Post-quantum</span><span><i class="sw cl"></i>Classical</span><span><i class="tick"></i>Median</span></p>
+      </article>
+
+      <!-- ---------------------------------------------------- results -->
+      <article class="panel" id="p-results" data-step="results" hidden>
+        <header class="panel-head">
+          <p class="kicker">Step 3</p>
+          <h2 id="resultsTitle">Results</h2>
+          <p class="sub" id="resultsSub"></p>
+        </header>
+        <p id="demoFlag" class="notice" hidden></p>
+
+        <div class="tiles" id="tiles"></div>
+
+        <section class="figure" aria-labelledby="figA">
+          <header><h3 id="figA">Post-quantum against classical, operation by operation</h3><p>Median time of one call on the fastest core. Shorter is faster.</p></header>
+          <div class="chart" id="chartOps"></div>
+        </section>
+
+        <section class="figure" aria-labelledby="figB">
+          <header><h3 id="figB">The slow tail of signing</h3><p>Every post-quantum attestation that was measured. ML-DSA sometimes has to retry internally, which shows as dots far to the right.</p></header>
+          <div class="chart" id="chartTail"></div>
+        </section>
+
+        <section class="figure" aria-labelledby="figC">
+          <header><h3 id="figC">Where this phone stands</h3><p>Time to attest one request with post-quantum cryptography, next to the phones in the public gallery.</p></header>
+          <div class="chart" id="chartRank"></div>
+        </section>
+
+        <div class="next"><button id="toShareBtn" class="btn primary" type="button">Get the results file <span aria-hidden="true">→</span></button></div>
+      </article>
+
+      <!-- ---------------------------------------------------- share -->
+      <article class="panel" id="p-share" data-step="share" hidden>
+        <header class="panel-head">
+          <p class="kicker">Step 4</p>
+          <h2>Share your measurement</h2>
+          <p class="sub">One small file. Read it, then send it back if you are happy to.</p>
+        </header>
+
+        <div class="filecard">
+          <div class="file-ico" aria-hidden="true"><svg viewBox="0 0 48 60"><path d="M4 2h28l12 12v44H4z" class="fi-page"/><path d="M32 2v12h12" class="fi-fold"/><path d="M12 30h24M12 38h24M12 46h14" class="fi-lines"/></svg></div>
+          <div class="file-meta"><p class="file-name" id="fileName"></p><p class="hint" id="fileInfo"></p></div>
+          <div class="file-actions"><a id="downloadBtn" class="btn primary" href="#" download>Download</a><button id="csvBtn" class="btn small ghost" type="button">As a spreadsheet (.csv)</button></div>
+        </div>
+
+        <div class="twocol">
+          <div>
+            <h3>What is in the file</h3>
+            <ul class="ticks yes">
+              <li id="inFile1">Phone maker, model and Android version</li>
+              <li id="inFile2">Chipset and its processor cores</li>
+              <li>How long each cryptographic call took</li>
+              <li>Battery temperature during the run</li>
+            </ul>
+          </div>
+          <div>
+            <h3>What is not</h3>
+            <ul class="ticks no">
+              <li>Your name, accounts or phone number</li>
+              <li>The phone's serial number or IMEI</li>
+              <li>Apps, files, photos, messages or location</li>
+              <li>Anything about this computer except its operating system</li>
+            </ul>
+          </div>
+        </div>
+
+        <details class="plain" id="peek"><summary>Read the file</summary><pre id="peekPre" tabindex="0"></pre></details>
+
+        <section class="cardblock" aria-labelledby="cardTitle">
+          <div class="card-text">
+            <h3 id="cardTitle">A picture of your result</h3>
+            <p>For a post, a chat or a slide. It shows the phone's model and its numbers, nothing else, and stays on this computer unless you share it.</p>
+            <div class="send-actions"><button id="cardSaveBtn" class="btn" type="button">Save the picture</button><button id="cardCopyBtn" class="btn ghost" type="button">Copy it</button></div>
+          </div>
+          <canvas id="cardCanvas" class="cardpreview" width="1200" height="630" role="img" aria-label="Picture of the result: device, time to attest one request, and the comparison with classical cryptography"></canvas>
+        </section>
+
+        <label class="credit">Would you like to be thanked by name? <span class="hint">Optional. It is added to the file.</span>
+          <input id="creditInput" type="text" maxlength="80" placeholder="Name or handle" autocomplete="off"></label>
+
+        <div class="send" id="sendBlock">
+          <h3>Send it back</h3>
+          <p id="sendText">Send the downloaded file to the person who invited you to measure.</p>
+          <div class="send-actions"><a id="issueBtn" class="btn" target="_blank" rel="noopener" hidden>Open a results post on GitHub</a><a id="mailBtn" class="btn" hidden>Send by email</a></div>
+        </div>
+
+        <aside class="tidy">
+          <h3>Before you unplug</h3>
+          <p>On the phone, open <b>Developer options</b>, tap <b>Revoke USB debugging authorisations</b> and switch <b>USB debugging</b> off.</p>
+        </aside>
+
+        <div class="next"><button id="againBtn" class="btn ghost" type="button">Measure another phone</button></div>
+      </article>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <p><span id="footProject">PocketLattice</span> <span id="footVersion"></span> · open source under the Apache 2.0 licence · measurements use OpenSSL</p>
+  <p class="hint">PocketLattice is research software. It talks to your phone through Android's own debugging tool and to nothing else.</p>
+  <p class="credit-line">A project by <a href="https://www.linkedin.com/in/mirza-samad-0a0973232/" target="_blank" rel="noopener">Mirza Samad Ahmed Baig</a> and <a href="https://www.linkedin.com/in/syeda-anshrah-gillani-788204263/" target="_blank" rel="noopener">Syeda Anshrah Gillani</a></p>
+</footer>
+
+<div id="tip" class="tip" role="status" hidden></div>
+<div id="toast" class="toast" role="alert" hidden></div>
+
+<script src="lattice.js"></script>
+<script src="charts.js"></script>
+<script src="card.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

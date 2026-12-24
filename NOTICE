@@ -1,0 +1,12 @@
+PocketLattice
+Copyright 2026 Mirza Samad Ahmed Baig and Syeda Anshrah Gillani
+
+This product includes software developed by the OpenSSL Project (https://www.openssl.org/),
+statically linked into bin/pqbench-arm64. OpenSSL is licensed under the Apache License 2.0.
+
+The background illustration in docs/brand, used in the banner and the social preview, was made
+with an AI image generator. Every screenshot and chart in this repository comes from the program itself.
+
+The fonts in web/fonts are distributed under the SIL Open Font License 1.1:
+  Fraunces, Copyright 2018 The Fraunces Project Authors (web/fonts/OFL-Fraunces.txt)
+  IBM Plex, Copyright 2017 IBM Corp. (web/fonts/OFL-IBM-Plex.txt)

@@ -1,0 +1,29 @@
+name: Share a measurement
+description: Send the results file that PocketLattice made for your phone
+title: "PocketLattice results: "
+labels: [results]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Please attach the file from the Share step (it is named `pocketlattice-….json`).
+        Everything you post here is public. The file holds the phone's model and the timings, and no name or serial number.
+  - type: input
+    id: device
+    attributes:
+      label: Phone
+      placeholder: Maker and model
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: Results file
+      description: Drag the .json file into this box.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything unusual?
+      description: For example a battery saver that was on, or a phone that was warm.

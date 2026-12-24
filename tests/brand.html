@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- Brand pictures: the README banner and the image GitHub shows when the repository is shared.
+     tests/make_brand.py opens this page at the two sizes and screenshots it. -->
+<html lang="en" data-theme="dark"><head><meta charset="utf-8">
+<link rel="stylesheet" href="../web/app.css">
+<style>
+  html, body { margin: 0; width: 100vw; height: 100vh; overflow: hidden; background: #000; }
+  body::before { display: none; }
+  .bg { position: absolute; inset: 0; background: url("../docs/brand/lattice-phone.jpg") center bottom / cover no-repeat; }
+  .bg::after { content: ""; position: absolute; inset: 0; background: radial-gradient(95% 105% at 0% 0%, rgba(0,0,0,0.96) 0%, rgba(0,0,0,0.9) 42%, rgba(0,0,0,0.45) 60%, rgba(0,0,0,0) 76%); } /* keeps the dots from running under the words */
+  .sp { position: absolute; inset: 0; padding: 5.2vh 5.6vw; }
+  .mark-name { font-size: 3.4vh; } .mark-name em { font-size: 3.8vh; }
+  .mark svg { width: 5vh; height: 5vh; }
+  h1 { font: 380 8.8vh/1.05 var(--serif); letter-spacing: -0.022em; margin: 5vh 0 2.8vh; max-width: 51vw; font-variation-settings: "opsz" 144; color: var(--ink); }
+  h1 em { font-style: italic; font-weight: 340; color: #4a8dff; white-space: nowrap; }
+  p { font: 400 3vh/1.4 var(--sans); color: #c3c7cf; max-width: 50vw; white-space: nowrap; }
+  .tag { position: absolute; right: 5.6vw; top: 6.4vh; font: 500 1.9vh var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--brass); }
+</style></head>
+<body>
+<div class="bg"></div>
+<div class="sp">
+  <span class="mark"><svg viewBox="0 0 32 32"><g fill="currentColor"><circle cx="8" cy="8" r="2.2"/><circle cx="19" cy="6" r="2.2"/><circle cx="13" cy="17" r="2.2"/><circle cx="24" cy="15" r="2.2"/><circle cx="18" cy="26" r="2.2"/></g><path d="M13 17 24 15M13 17 8 8" fill="none" stroke="#4a8dff" stroke-width="2.2" stroke-linecap="round"/></svg><span class="mark-name">Pocket<em>Lattice</em></span></span>
+  <span class="tag">Open source · uploads nothing</span>
+  <h1>How fast is <em>post-quantum</em> cryptography on the phone in your pocket?</h1>
+  <p>Measure ML-KEM and ML-DSA on your own Android phone in three minutes.</p>
+</div>
+</body></html>

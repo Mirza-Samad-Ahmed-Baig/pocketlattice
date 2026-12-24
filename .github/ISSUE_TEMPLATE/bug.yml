@@ -1,0 +1,23 @@
+name: Report a problem
+description: PocketLattice did not connect, measure or finish
+labels: [bug]
+body:
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and Android version
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Computer (Windows, macOS or Linux, and version)
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Which step were you on, and what did the screen say?
+    validations:
+      required: true

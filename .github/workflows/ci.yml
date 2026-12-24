@@ -1,0 +1,44 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Tests and full pipeline (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Checksums of the shipped benchmark binaries
+        run: cd bin && sha256sum -c pqbench-arm64.sha256 pqbench-arm.sha256 pqbench-x86_64.sha256
+      - name: The shipped binaries carry no path from a build machine
+        run: "! grep -a -l -E '/home/|/Users/' bin/pqbench-*"
+      - run: cargo test
+      - run: cargo build --release --examples --bins
+      - name: Full run against the stand-in phone
+        run: |
+          chmod +x bin/pqbench-x86_64
+          POCKETLATTICE_ADB=$PWD/target/release/examples/fake_adb ./target/release/pocketlattice --no-open --port 8765 &
+          sleep 2
+          python3 tests/drive.py http://127.0.0.1:8765/ quick /tmp/out.json
+          ./target/release/pocketlattice validate /tmp/out.json
+      - name: Contributed results are valid and the gallery builds
+        run: |
+          ./target/release/pocketlattice validate community/*.json
+          ./target/release/pocketlattice site community _site
+  build:
+    name: Build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test
+      - run: cargo build --release
