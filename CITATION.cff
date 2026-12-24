@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use PocketLattice or its measurements, please cite it as below."
+title: "PocketLattice"
+type: software
+abstract: "Measure post-quantum cryptography (ML-KEM, ML-DSA) on your own Android phone, and an open set of such measurements."
+authors:
+  - family-names: "Baig"
+    given-names: "Mirza Samad Ahmed"
+    orcid: "https://orcid.org/0009-0002-1229-0482"
+  - family-names: "Gillani"
+    given-names: "Syeda Anshrah"
+    orcid: "https://orcid.org/0009-0008-1952-3967"
+repository-code: "https://github.com/Mirza-Samad-Ahmed-Baig/pocketlattice"
+url: "https://mirza-samad-ahmed-baig.github.io/pocketlattice/"
+license: Apache-2.0
+version: "1.0.0"
+date-released: "2026-12-24"
+keywords:
+  - post-quantum cryptography
+  - ML-KEM
+  - ML-DSA
+  - Android
+  - benchmark
