@@ -58,6 +58,7 @@ struct App {
     run: Mutex<Option<Arc<Run>>>,
     demo_only: bool,
     hide_model: bool, // --hide-model: start with the phone's name hidden
+    study: bool,      // --study: the full study is the profile selected at the start
     config: Value,
     installing: AtomicBool,
 }
@@ -68,6 +69,7 @@ USAGE
     pocketlattice                    start and open the app in your browser
     pocketlattice --demo             no phone needed: replay a recorded run
     pocketlattice --hide-model       never show or save the phone's maker and model
+    pocketlattice --study            start with the full study selected (about 10 minutes a phone)
     pocketlattice validate <file>... check results files
     pocketlattice site <dir> <out>   build the public gallery page from a folder of results files
     pocketlattice reference <dir> <file>  rebuild the in-app comparison list from that folder
@@ -104,6 +106,7 @@ fn main() {
     let demo_only = args.iter().any(|a| a == "--demo");
     let no_open = args.iter().any(|a| a == "--no-open");
     let hide_model = args.iter().any(|a| a == "--hide-model");
+    let study = args.iter().any(|a| a == "--study");
     let port: u16 = args.iter().position(|a| a == "--port").and_then(|i| args.get(i + 1)).and_then(|p| p.parse().ok()).unwrap_or(8765);
 
     let config = load_config();
@@ -113,6 +116,7 @@ fn main() {
         run: Mutex::new(None),
         demo_only,
         hide_model,
+        study,
         config,
         installing: AtomicBool::new(false),
     });
@@ -359,7 +363,7 @@ fn handle(app: &App, mut req: Request) {
                 send_json(req, 200, json!({
                     "version": VERSION, "demo_only": app.demo_only, "hide_model": app.hide_model, "os": if cfg!(windows) { "Windows" } else if cfg!(target_os = "macos") { "Darwin" } else { "Linux" },
                     "adb": {"found": found, "version": if found { app.adb.version() } else { String::new() }, "installing": app.installing.load(Ordering::SeqCst), "can_download": Adb::can_download()},
-                    "devices": devices, "profiles": run::profiles(), "config": app.config, "run": run,
+                    "devices": devices, "profiles": run::profiles(), "default_profile": if app.study { "study" } else { "standard" }, "config": app.config, "run": run,
                 }))
             }
             "/api/device" => {
@@ -372,7 +376,7 @@ fn handle(app: &App, mut req: Request) {
                 if app.hide_model || query_value(&query, "hide").as_deref() == Some("1") {
                     probe::hide_model(&mut info);
                 }
-                let modes = probe::plan_modes(info["device"]["cores"].as_array().map(|v| v.as_slice()).unwrap_or(&[]), info["has_taskset"].as_bool().unwrap_or(false));
+                let modes = probe::plan_modes(info["device"]["cores"].as_array().map(|v| v.as_slice()).unwrap_or(&[]), info["has_taskset"].as_bool().unwrap_or(false), false);
                 info["modes"] = json!(modes);
                 send_json(req, 200, info)
             }

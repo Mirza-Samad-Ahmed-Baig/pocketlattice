@@ -52,6 +52,9 @@ fn shell(script: &str) {
                 println!("cpu:{i}:{}:", if clusters && i >= n - 4 { 512 } else { 1024 });
             }
         }
+        if phone {
+            println!("feat: fp asimd aes pmull sha1 sha2 crc32 atomics asimdrdm sha3 sha512");
+        }
         println!("has:taskset\nbattery:temperature:300\nbattery:level:80");
     } else if script.contains("pocketlattice:run") {
         let command = script.split_once("&&").map(|(_, c)| c.trim()).unwrap_or("");

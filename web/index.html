@@ -119,8 +119,8 @@
           <fieldset class="seg" id="profileSeg"><legend>How thorough?</legend></fieldset>
           <details class="plain"><summary>What exactly will happen</summary>
             <ol>
-              <li>One program, 4 MB, is copied to the phone's temporary folder <code>/data/local/tmp/pocketlattice</code>.</li>
-              <li>It runs the cryptographic operations a few hundred times each and reports how long each call took. It reads no files and needs no network.</li>
+              <li>One program, about 5 MB, is copied to the phone's temporary folder <code>/data/local/tmp/pocketlattice</code>.</li>
+              <li>It runs the cryptographic operations a few hundred times each and reports how long each call took. It needs no network and reads no files of yours. In a full study it also reads the processor's clock speed, its temperature sensors and the battery's temperature, current and voltage, to see whether the phone slows down under load.</li>
               <li>The program is deleted from the phone.</li>
               <li>The timings, with the phone's model, chipset and Android version, are saved on this computer for you to read.</li>
             </ol>
@@ -181,6 +181,35 @@
           <header><h3 id="figC">Where this phone stands</h3><p>Time to attest one request with post-quantum cryptography, next to the phones in the public gallery.</p></header>
           <div class="chart" id="chartRank"></div>
         </section>
+
+        <div id="extBlock" hidden>
+          <header class="ext-head"><h3>The full study</h3><p id="extSub"></p></header>
+
+          <section class="figure" aria-labelledby="figD">
+            <header><h3 id="figD">Every security level, side by side</h3><p>Median time of one call. The axis is logarithmic: each step to the right is ten times slower.</p></header>
+            <div class="chart" id="chartLevels"></div>
+          </section>
+
+          <section class="figure" aria-labelledby="figE" id="hybridFigure">
+            <header><h3 id="figE">What it costs to use both</h3><p>A hybrid runs the classical and the post-quantum scheme together, so that breaking one of them is not enough.</p></header>
+            <div class="chart" id="chartHybrid"></div>
+          </section>
+
+          <section class="figure" aria-labelledby="figT" id="tlsFigure">
+            <header><h3 id="figT">A whole TLS 1.3 handshake</h3><p id="tlsSub">The work each side does to open one secure connection, with a chain of three certificates. Each row names the key exchange, then the signature of the certificates; the hybrid KEM is X25519 with ML-KEM-768. Both sides run on the phone, so the server's share is what this phone would spend if it were the server.</p></header>
+            <div class="chart" id="chartTls"></div>
+          </section>
+
+          <section class="figure" aria-labelledby="figF">
+            <header><h3 id="figF">Bytes on the wire</h3><p>What each scheme adds to a message. The axis is logarithmic.</p></header>
+            <div class="chart" id="chartSizes"></div>
+          </section>
+
+          <section class="figure" aria-labelledby="figG" id="sustainFigure">
+            <header><h3 id="figG">A minute without a pause</h3><p id="sustainSub"></p></header>
+            <div class="chart" id="chartSustain"></div>
+          </section>
+        </div>
 
         <div class="next"><button id="toShareBtn" class="btn primary" type="button">Get the results file <span aria-hidden="true">→</span></button></div>
       </article>

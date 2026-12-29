@@ -60,9 +60,11 @@ Rather not name your phone? Switch on **Hide this phone's model name** on the Co
 
 ## What happens on your phone
 
-1. One program of about 4 MB is copied to the phone's temporary folder, `/data/local/tmp/pocketlattice`.
+1. One program of about 5 MB is copied to the phone's temporary folder, `/data/local/tmp/pocketlattice`.
 2. It runs each cryptographic operation a few hundred times and prints how long every call took.
-   It opens no files and uses no network.
+   It uses no network and opens none of your files. In a full study it also reads the processor's
+   clock speed, the temperature sensors and the battery's temperature, current and voltage, to see
+   whether the phone slows down under load.
 3. The folder is deleted again, also if you stop the run or something fails.
 
 The phone is not rooted, no app is installed and no setting is changed. When you are done, switch
@@ -73,9 +75,11 @@ USB debugging off again; PocketLattice reminds you.
 | In the file | Not in the file |
 |---|---|
 | Phone maker, model, Android version | Your name, accounts, phone number |
-| Chipset and processor cores | Serial number, IMEI or any other identifier of the device |
-| The time of every measured call | Apps, files, photos, messages, location |
-| Battery temperature during the run | Anything about your computer except its operating system |
+| Chipset, processor cores and the instruction-set extensions they report | Serial number, IMEI or any other identifier of the device |
+| Memory size, kernel version number, the Android version the model first shipped with, security patch date | Apps, files, photos, messages, location |
+| The time of every measured call | Anything about your computer except its operating system |
+| Battery temperature, level, health and charge cycles, whether battery saver was on, how busy the phone was | |
+| In a full study: clock speed, sensor temperatures and battery current during a minute of load | |
 
 The file is plain JSON (`schema: pocketlattice/1`), saved under `results/`. The Share step shows it
 to you in full before you download it. A name to be thanked by is optional.
@@ -91,6 +95,29 @@ For the post-quantum suite (ML-KEM-768 with ML-DSA-65) and a classical one (X255
 Each is measured pinned to the fastest core, pinned to an efficient core (if the phone has both
 kinds), and unpinned, the way an app would run. The cryptography is OpenSSL 4.1.1, linked statically
 into the benchmark.
+
+### The full study
+
+Choose **Full study** on the Connect step, or start with `pocketlattice --study`, and one sitting of
+about ten minutes also measures:
+
+* **every kind of core** the phone has, including the middle cluster of three-cluster chips;
+* **every parameter set**: ML-KEM-512, -768 and -1024, ML-DSA-44, -65 and -87, with Ed25519, and
+  SHA-256 and SHA3-256 for reference;
+* **hybrids**: X25519MLKEM768, ML-DSA-65 used together with Ed25519 and with ECDSA P-256 (both
+  signatures made, both checked), and the whole request with a hybrid suite;
+* **hash-based signatures**: SLH-DSA-SHA2-128s and -128f;
+* **whole TLS 1.3 handshakes** between a client and a server inside the benchmark, with a chain of
+  three certificates: today's classical choice, today's hybrid key exchange, and post-quantum
+  certificates at three levels, giving the time each side spends and the bytes each side sends;
+* **sizes**: public keys, ciphertexts and signatures in bytes, as OpenSSL produces them;
+* **sporadic use**: one request every quarter of a second, the way a mostly idle app calls it, which
+  is slower than back-to-back calls because the processor lowers its clock in between;
+* **a minute of sustained load**, with the processor's clock and temperatures, to see throttling;
+* **the 32-bit build** on 64-bit phones that still run 32-bit programs.
+
+It records the clock's resolution and the cost of reading it, so that the smallest timings can be
+judged.
 
 ## The gallery
 
@@ -120,6 +147,7 @@ More in [SECURITY.md](SECURITY.md).
 pocketlattice                     start and open the app in your browser
 pocketlattice --demo              no phone needed: replay a recorded run
 pocketlattice --hide-model        never show or save the phone's maker and model
+pocketlattice --study             start with the full study selected
 pocketlattice validate <file>...  check results files
 pocketlattice site <dir> <out>    build the gallery page from a folder of results files
 ```

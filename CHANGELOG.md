@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0
+
+* **Full study**, a fourth way to measure (`pocketlattice --study` selects it): every kind of core, every
+  ML-KEM and ML-DSA parameter set, Ed25519, hybrids (X25519MLKEM768, ML-DSA-65 with Ed25519 and with
+  ECDSA P-256, and a hybrid suite for the whole request), SLH-DSA, whole TLS 1.3 handshakes (time and
+  bytes for classical, hybrid and post-quantum choices), sizes in bytes, sporadic use, a
+  minute of sustained load with clock speed and temperatures, and the 32-bit build where the phone runs it.
+* Five new charts on the Results step for a full study; the spreadsheet export includes the new rows.
+* Results files record more of what explains a timing: instruction-set extensions, memory, kernel
+  version number, the Android version the model shipped with, battery saver, how busy the phone was,
+  the clock's resolution, and the extensions OpenSSL used.
+* A warning when battery saver is on.
+* Results files of version 1.0 stay valid; the schema is unchanged and the new parts are optional.
+
 ## 1.0.0
 
 First release.

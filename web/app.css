@@ -23,6 +23,7 @@
   --pq: #338ced;           /* series 1: post-quantum */
   --cl: #e76624;           /* series 2: classical */
   --ref: #00a888;          /* series 3: this phone in comparisons */
+  --hy: #00a888;           /* series 3 where three kinds are compared: hybrid */
   --good: #0aac23;
   --warn: #fbb315;
   --bad: #dc3c3d;
@@ -51,6 +52,7 @@
   --pq: #257de0;
   --cl: #f47230;
   --ref: #00b894;
+  --hy: #00b894;
   --btn: #17181c;
   --btn-ink: #f6f3ec;
   --glow: rgba(37, 125, 224, 0.16);
@@ -243,6 +245,7 @@ details[open] summary::before { content: "– "; }
 .sw { width: 10px; height: 10px; border-radius: 50%; background: var(--pq); display: inline-block; }
 .sw.cl { background: var(--cl); }
 .sw.ref { background: var(--ref); }
+.sw.hy { background: var(--hy); }
 .sw.other { background: var(--ink-3); }
 .tick { width: 2px; height: 14px; background: var(--ink); display: inline-block; }
 
@@ -359,3 +362,11 @@ table.data th:first-child, table.data td:first-child { text-align: left; }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
   .reveal { opacity: 1; transform: none; }
 }
+
+/* extended results (full study) */
+.figure-lead { color: var(--ink-2); max-width: 68ch; margin: 0 0 10px; font-size: 0.95rem; }
+.ext-head { margin: 46px 0 6px; }
+.ext-head h3 { font: 500 1.5rem/1.2 var(--serif); margin: 0 0 6px; }
+.ext-head p { color: var(--ink-2); max-width: 62ch; margin: 0; }
+.seg label.wide { flex-basis: 100%; }
+.seg label.wide span { max-width: 560px; }

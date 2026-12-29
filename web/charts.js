@@ -44,31 +44,35 @@
     btn.addEventListener("click", () => { wrap.hidden = !wrap.hidden; btn.textContent = wrap.hidden ? "Show as a table" : "Hide the table"; });
   }
 
-  /* ---- grouped horizontal bars: post-quantum against classical */
+  /* ---- grouped horizontal bars: post-quantum against classical, and hybrid where a row has one */
   FL.bars = function (el, rows) {
-    const W = Math.max(320, el.clientWidth), left = W < 560 ? 132 : 200, right = 74, rowH = 50, top = 8, bottom = 30;
+    const three = rows.some((r) => r.hy != null), barH = 13, step = 15;
+    const W = Math.max(320, el.clientWidth), left = W < 560 ? 132 : 200, right = 74, rowH = three ? 65 : 50, top = 8, bottom = 30;
     const H = top + rows.length * rowH + bottom, pw = W - left - right;
-    const max = Math.max(...rows.flatMap((r) => [r.pq, r.cl])) * 1.04, ticks = niceTicks(max, W < 560 ? 3 : 5);
+    const seriesOf = (r) => [["pq", r.pq, r.pqName, "Post-quantum"], ["cl", r.cl, r.clName, "Classical"]].concat(r.hy != null ? [["hy", r.hy, r.hyName, "Hybrid"]] : []);
+    const max = Math.max(...rows.flatMap((r) => seriesOf(r).map((x) => x[1]))) * 1.04, ticks = niceTicks(max, W < 560 ? 3 : 5);
     const X = (v) => left + (v / ticks[ticks.length - 1]) * pw;
-    let s = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Bar chart of median time per operation, post-quantum and classical">`;
+    let s = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Bar chart of median time per operation, post-quantum${three ? ", classical and hybrid" : " and classical"}">`;
     ticks.forEach((t) => { s += `<line class="${t === 0 ? "base" : "gridl"}" x1="${X(t)}" x2="${X(t)}" y1="${top}" y2="${H - bottom}"/><text class="axis" x="${X(t)}" y="${H - 10}" text-anchor="middle">${t === 0 ? "0" : FL.tickLabel(t)}</text>`; });
     rows.forEach((r, i) => {
-      const y = top + i * rowH + 9;
-      s += `<text class="lab" x="${left - 14}" y="${y + 18}" text-anchor="end">${esc(r.label)}</text>`;
-      [["pq", r.pq, r.pqName, "Post-quantum"], ["cl", r.cl, r.clName, "Classical"]].forEach(([k, v, name, series], j) => {
-        const by = y + j * 15, bw = Math.max(2, X(v) - left), rr = Math.min(4, bw / 2);
-        s += `<path class="bar" data-i="${i}" data-k="${k}" d="M${left},${by}h${bw - rr}a${rr},${rr} 0 0 1 ${rr},${rr}v${13 - 2 * rr}a${rr},${rr} 0 0 1 -${rr},${rr}h-${bw - rr}z" fill="var(--${k})"/>`;
+      const y = top + i * rowH + 9, series = seriesOf(r);
+      s += `<text class="lab" x="${left - 14}" y="${y + (series.length * step) / 2 + 3}" text-anchor="end">${esc(r.label)}</text>`;
+      series.forEach(([k, v, name, kind], j) => {
+        const by = y + j * step, bw = Math.max(2, X(v) - left), rr = Math.min(4, bw / 2);
+        s += `<path class="bar" data-i="${i}" data-k="${k}" d="M${left},${by}h${bw - rr}a${rr},${rr} 0 0 1 ${rr},${rr}v${barH - 2 * rr}a${rr},${rr} 0 0 1 -${rr},${rr}h-${bw - rr}z" fill="var(--${k})"/>`;
         s += `<text class="val" x="${X(v) + 7}" y="${by + 10.5}">${FL.fmt(v)}</text>`;
-        s += `<rect class="hit" data-tip="${esc(JSON.stringify({ t: r.label, n: name, s: series, k: k, v: v, o: k === "pq" ? r.cl : r.pq }))}" x="${left}" y="${by - 1}" width="${pw + right}" height="15"/>`;
+        s += `<rect class="hit" data-tip="${esc(JSON.stringify({ t: r.label, n: name, s: kind, k: k, v: v, c: r.cl }))}" x="${left}" y="${by - 1}" width="${pw + right}" height="${step}"/>`;
       });
     });
     s += "</svg>";
-    withTable(el, s, '<span><i class="sw pq"></i>Post-quantum</span><span><i class="sw cl"></i>Classical</span>',
-      ["Operation", "Post-quantum", "Classical", "Ratio"], rows.map((r) => [r.label, FL.fmt(r.pq), FL.fmt(r.cl), (r.pq / r.cl).toFixed(2) + "×"]));
+    withTable(el, s, '<span><i class="sw pq"></i>Post-quantum</span><span><i class="sw cl"></i>Classical</span>' + (three ? '<span><i class="sw hy"></i>Hybrid: both together</span>' : ""),
+      ["Operation", "Post-quantum", "Classical"].concat(three ? ["Hybrid"] : []).concat(["Post-quantum ÷ classical"]),
+      rows.map((r) => [r.label, FL.fmt(r.pq), FL.fmt(r.cl)].concat(three ? [r.hy != null ? FL.fmt(r.hy) : "–"] : []).concat([(r.pq / r.cl).toFixed(2) + "×"])));
     el.querySelectorAll(".hit").forEach((hit) => {
       hit.addEventListener("mousemove", (e) => {
-        const d = JSON.parse(hit.dataset.tip), ratio = d.k === "pq" ? d.v / d.o : d.o / d.v;
-        FL.tip(`<b>${esc(d.t)}</b><div class="row"><span><span class="key" style="background:var(--${d.k})"></span>${esc(d.n)}</span><i>${FL.fmt(d.v)}</i></div><div class="row"><span>Post-quantum ÷ classical</span><i>${ratio.toFixed(2)}×</i></div>`, e.clientX, e.clientY);
+        const d = JSON.parse(hit.dataset.tip);
+        FL.tip(`<b>${esc(d.t)}</b><div class="row"><span><span class="key" style="background:var(--${d.k})"></span>${esc(d.n)}</span><i>${FL.fmt(d.v)}</i></div>` +
+          (d.k === "cl" ? "" : `<div class="row"><span>${esc(d.s)} ÷ classical</span><i>${(d.v / d.c).toFixed(2)}×</i></div>`), e.clientX, e.clientY);
       });
       hit.addEventListener("mouseleave", FL.untip);
     });
@@ -146,5 +150,85 @@
       hit.addEventListener("mousemove", (e) => FL.tip(`<b>${esc(d.label)}</b><div class="row"><span>Attest one request</span><i>${FL.fmt(d.value)}</i></div>${d.detail ? `<div>${esc(d.detail)}</div>` : ""}`, e.clientX, e.clientY));
       hit.addEventListener("mouseleave", FL.untip);
     });
+  };
+
+  /* ---- many schemes on one log axis: a dot per scheme, grouped under headings.
+   * groups: [{ title, rows: [{ label, value, kind: "pq" | "cl" | "hy", note }] }]; opt.fmt formats a value. */
+  FL.dots = function (el, groups, opt) {
+    opt = opt || {};
+    const fmt = opt.fmt || FL.fmt, tick = opt.tick || FL.tickLabel, what = opt.what || "Median time";
+    const rows = groups.flatMap((g) => g.rows), W = Math.max(320, el.clientWidth), narrow = W < 560;
+    const left = narrow ? 150 : 230, right = 86, rowH = 30, headH = 34, top = 2, bottom = 30;
+    const H = top + groups.length * headH + rows.length * rowH + bottom, pw = W - left - right;
+    const vals = rows.map((r) => r.value), lo = Math.pow(10, Math.floor(Math.log10(Math.min(...vals) * 0.9))), hi = Math.pow(10, Math.ceil(Math.log10(Math.max(...vals) * 1.05)));
+    const X = (v) => left + ((Math.log10(v) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo))) * pw;
+    const kinds = { pq: "Post-quantum", cl: "Classical", hy: "Hybrid: both together" };
+    let s = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(opt.aria || "Dot plot, one row per scheme, on a logarithmic axis")}">`, y = top, flat = [];
+    logTicks(lo, hi).forEach((t) => { s += `<line class="gridl" x1="${X(t)}" x2="${X(t)}" y1="${top}" y2="${H - bottom}"/><text class="axis" x="${X(t)}" y="${H - 10}" text-anchor="middle">${esc(tick(t))}</text>`; });
+    groups.forEach((g) => {
+      s += `<rect x="0" y="${y + 6}" width="${W}" height="${headH - 10}" fill="var(--surface)"/><text class="lab" x="0" y="${y + 23}" font-weight="600">${esc(g.title)}</text>`;
+      y += headH;
+      g.rows.forEach((r) => {
+        const cy = y + rowH / 2;
+        s += `<line class="gridl" x1="${left}" x2="${X(r.value)}" y1="${cy}" y2="${cy}"/>`;
+        s += `<text class="lab" x="${left - 14}" y="${cy + 4}" text-anchor="end">${esc(r.label)}</text>`;
+        s += `<circle cx="${X(r.value)}" cy="${cy}" r="5.5" fill="var(--${r.kind})" stroke="var(--surface)" stroke-width="2"/>`;
+        s += `<text class="val" x="${X(r.value) + 12}" y="${cy + 4}">${esc(fmt(r.value))}</text>`;
+        s += `<rect class="hit" data-i="${flat.length}" x="0" y="${y}" width="${W}" height="${rowH}"/>`;
+        flat.push({ g: g.title, r });
+        y += rowH;
+      });
+    });
+    s += "</svg>";
+    const used = ["cl", "pq", "hy"].filter((k) => rows.some((r) => r.kind === k));
+    withTable(el, s, used.map((k) => `<span><i class="sw ${k}"></i>${kinds[k]}</span>`).join(""),
+      ["", "Scheme", "Kind", what], flat.map((d) => [d.g, d.r.label, kinds[d.r.kind], fmt(d.r.value)]));
+    el.querySelectorAll(".hit").forEach((hit) => {
+      const d = flat[+hit.dataset.i];
+      hit.addEventListener("mousemove", (e) => FL.tip(`<b>${esc(d.r.label)}</b><div class="row"><span><span class="key" style="background:var(--${d.r.kind})"></span>${esc(d.g)}</span><i>${esc(fmt(d.r.value))}</i></div>${d.r.note ? `<div>${esc(d.r.note)}</div>` : ""}`, e.clientX, e.clientY));
+      hit.addEventListener("mouseleave", FL.untip);
+    });
+  };
+
+  /* ---- one quantity over time per panel, stacked on a shared time axis (never two scales in one panel).
+   * panels: [{ title, unit, points: [{ x, y }], fmt }]; bands: [{ from, to, label }] mark phases on every panel. */
+  FL.lines = function (el, panels, bands, opt) {
+    opt = opt || {};
+    panels = panels.filter((p) => p.points.length > 1);
+    const W = Math.max(320, el.clientWidth), left = 64, right = 20, ph = 132, gap = 34, top = 22, bottom = 34;
+    const H = top + panels.length * ph + (panels.length - 1) * gap + bottom, pw = W - left - right;
+    const xs = panels.flatMap((p) => p.points.map((d) => d.x)), x0 = 0, x1 = Math.max(...xs);
+    const X = (v) => left + ((v - x0) / (x1 - x0)) * pw;
+    let s = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(opt.aria || "Line charts over time")}">`;
+    const geo = panels.map((p, i) => {
+      const y0 = top + i * (ph + gap), ys = p.points.map((d) => d.y), max = Math.max(...ys), min = Math.min(...ys);
+      const zero = p.zero !== false, lo = zero ? 0 : min - (max - min || 1) * 0.15, ticks = zero ? niceTicks(max * 1.02 || 1, 3) : null;
+      const hi = zero ? ticks[ticks.length - 1] : max + (max - min || 1) * 0.15;
+      return { p, y0, lo, hi, ticks: ticks || [lo + (hi - lo) * 0.15, (lo + hi) / 2, hi - (hi - lo) * 0.15], Y: (v) => y0 + ph - ((v - lo) / (hi - lo)) * ph };
+    });
+    geo.forEach((g) => {
+      (bands || []).forEach((b) => { if (b.shade) s += `<rect x="${X(b.from)}" y="${g.y0}" width="${X(b.to) - X(b.from)}" height="${ph}" fill="var(--surface-2)"/>`; });
+      g.ticks.forEach((t) => { s += `<line class="${t === 0 ? "base" : "gridl"}" x1="${left}" x2="${W - right}" y1="${g.Y(t)}" y2="${g.Y(t)}"/><text class="axis" x="${left - 10}" y="${g.Y(t) + 4}" text-anchor="end">${esc(g.p.fmt(t))}</text>`; });
+      s += `<text class="lab" x="${left}" y="${g.y0 - 8}" font-weight="600">${esc(g.p.title)}</text>`;
+      s += `<path d="${g.p.points.map((d, i) => (i ? "L" : "M") + X(d.x).toFixed(1) + "," + g.Y(d.y).toFixed(1)).join("")}" fill="none" stroke="var(--pq)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      const last = g.p.points[g.p.points.length - 1];
+      s += `<circle cx="${X(last.x)}" cy="${g.Y(last.y)}" r="4" fill="var(--pq)" stroke="var(--surface)" stroke-width="2"/>`;
+    });
+    const axisY = H - bottom;
+    for (let t = 0; t <= x1; t += x1 > 100 ? 20 : 10) s += `<text class="axis" x="${X(t)}" y="${axisY + 16}" text-anchor="middle">${t} s</text>`;
+    (bands || []).forEach((b) => { s += `<text class="axis" x="${(X(b.from) + X(b.to)) / 2}" y="${axisY + 31}" text-anchor="middle">${esc(b.label)}</text>`; });
+    s += `<line class="cross" id="${el.id}-cross" x1="0" x2="0" y1="${top}" y2="${axisY}" stroke="var(--ink-3)" stroke-width="1" visibility="hidden"/><rect class="hit" x="${left}" y="${top}" width="${pw}" height="${axisY - top}"/></svg>`;
+    const times = [...new Set(xs)].sort((a, b) => a - b), at = (p, t) => { const d = p.points.find((q) => q.x === t); return d ? p.fmt(d.y) : "–"; };
+    withTable(el, s, '<span><i class="sw pq"></i>' + esc(opt.legend || "This phone") + "</span>",
+      ["Time"].concat(panels.map((p) => p.title)), times.map((t) => [t + " s"].concat(panels.map((p) => at(p, t)))));
+    const hit = el.querySelector(".hit"), cross = el.querySelector(".cross"), svg = el.querySelector("svg");
+    hit.addEventListener("mousemove", (e) => {
+      const box = svg.getBoundingClientRect(), px = ((e.clientX - box.left) / box.width) * W, tv = x0 + ((px - left) / pw) * (x1 - x0);
+      const t = times.reduce((a, b) => (Math.abs(b - tv) < Math.abs(a - tv) ? b : a));
+      cross.setAttribute("x1", X(t)); cross.setAttribute("x2", X(t)); cross.setAttribute("visibility", "visible");
+      const band = (bands || []).find((b) => t > b.from && t <= b.to);
+      FL.tip(`<b>${t} s${band ? " · " + esc(band.label) : ""}</b>` + panels.map((p) => `<div class="row"><span>${esc(p.title)}</span><i>${esc(at(p, t))}</i></div>`).join(""), e.clientX, e.clientY);
+    });
+    hit.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); FL.untip(); });
   };
 })();

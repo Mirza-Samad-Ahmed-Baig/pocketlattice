@@ -29,8 +29,20 @@
     ["A whole API request", "classical|open_reply_bound", "Open bound reply · classical", "cl"],
   ];
   const SHOWN = new Set(OPS.map((o) => o[1]));
-  const MODE = { fast: "Fastest core", efficient: "Efficient core", unpinned: "As an app would run" };
-  const MODE_SHORT = { fast: "fastest core", efficient: "efficient core", unpinned: "scheduler's choice" };
+  /* The schemes of a full study: OpenSSL's name, what we call it, its kind. */
+  const KEMS = [["X25519", "X25519", "cl"], ["ML-KEM-512", "ML-KEM-512", "pq"], ["ML-KEM-768", "ML-KEM-768", "pq"], ["ML-KEM-1024", "ML-KEM-1024", "pq"], ["X25519MLKEM768", "X25519 with ML-KEM-768", "hy"]];
+  const SIGS = [["ECDSA-P256", "ECDSA P-256", "cl"], ["Ed25519", "Ed25519", "cl"], ["ML-DSA-44", "ML-DSA-44", "pq"], ["ML-DSA-65", "ML-DSA-65", "pq"], ["ML-DSA-87", "ML-DSA-87", "pq"],
+    ["ML-DSA-65+Ed25519", "ML-DSA-65 with Ed25519", "hy"], ["ML-DSA-65+ECDSA-P256", "ML-DSA-65 with ECDSA P-256", "hy"], ["SLH-DSA-SHA2-128f", "SLH-DSA-SHA2-128f", "pq"], ["SLH-DSA-SHA2-128s", "SLH-DSA-SHA2-128s", "pq"]];
+  /* TLS 1.3 handshakes: key exchange / certificates, what we call it, its kind */
+  const TLS = [["TLS1.3/X25519/ECDSA-P256", "X25519 · ECDSA P-256", "cl"], ["TLS1.3/X25519MLKEM768/ECDSA-P256", "Hybrid KEM · ECDSA P-256", "hy"],
+    ["TLS1.3/X25519MLKEM768/ML-DSA-44", "Hybrid KEM · ML-DSA-44", "hy"], ["TLS1.3/X25519MLKEM768/ML-DSA-65", "Hybrid KEM · ML-DSA-65", "hy"],
+    ["TLS1.3/MLKEM768/ML-DSA-65", "ML-KEM-768 · ML-DSA-65", "pq"], ["TLS1.3/MLKEM1024/ML-DSA-87", "ML-KEM-1024 · ML-DSA-87", "pq"]];
+  const SCHEME = Object.fromEntries(KEMS.concat(SIGS, TLS).map((x) => [x[0], x[1]]));
+  const ACTION = { keygen: "make keys", encaps: "encapsulate", decaps: "decapsulate", sign: "sign", verify: "verify", hash: "hash one kilobyte", handshake_client: "handshake, client side", handshake_server: "handshake, server side", attest_sparse: "attest a request now and then", attest: "attest a request", open_reply_signed: "open a signed reply", open_reply_bound: "open a bound reply" };
+  const opLabel = (name) => { const [a, b] = name.split("|"); return (SCHEME[a] || (a === "hybrid" ? "Hybrid suite" : a.replace("/1024B", ""))) + " · " + (ACTION[b] || b); };
+  const MODE = { fast: "Fastest core", mid: "Middle core", mid2: "Second middle core", efficient: "Efficient core", unpinned: "As an app would run" };
+  const MODE_SHORT = { fast: "fastest core", mid: "middle core", mid2: "second middle core", efficient: "efficient core", unpinned: "scheduler's choice" };
+  const MODE_ORDER = ["fast", "mid", "mid2", "efficient", "unpinned"];
   const AXIS = { lo: 1, hi: 100000 }; // live trace: 1 µs to 100 ms
   const S = { step: "connect", state: null, device: null, deviceId: null, profile: "standard", hide: false, plan: null, since: 0, opsSeen: 0, rows: {}, result: null, file: null, reference: [], poll: 0, runPoll: 0, demo: false };
 
@@ -110,9 +122,11 @@
     const cfg = st.config || {};
     if (cfg.repo_url) { $("repoLink").href = cfg.repo_url; $("repoLink").hidden = false; }
     const seg = $("profileSeg");
+    if (st.default_profile && st.profiles[st.default_profile]) S.profile = st.default_profile;
     Object.entries(st.profiles).forEach(([key, p]) => {
       const label = document.createElement("label");
-      label.innerHTML = `<input type="radio" name="profile" value="${key}" ${key === S.profile ? "checked" : ""}><span><b>${esc(p.label)}</b><small>${esc(p.about)} · ${p.iterations} calls × ${p.repeats}</small></span>`;
+      label.innerHTML = `<input type="radio" name="profile" value="${key}" ${key === S.profile ? "checked" : ""}><span><b>${esc(p.label)}</b><small>${esc(p.about)} · ${p.iterations} calls × ${p.repeats}${p.note ? "<br>" + esc(p.note) : ""}</small></span>`;
+      if (p.note) label.classList.add("wide");
       label.querySelector("input").addEventListener("change", () => (S.profile = key));
       seg.appendChild(label);
     });
@@ -152,6 +166,7 @@
     $("phCores").innerHTML = d.cores.map((c, i) => `<rect class="core ${cl[i]}" x="${x0 + (i % cols) * (size + 6)}" y="${y0 + Math.floor(i / cols) * (size + 6)}" width="${size}" height="${size}" rx="4"/>`).join("");
     const warn = $("devWarn");
     if (!info.supported) { warn.hidden = false; warn.textContent = "This phone reports the processor type “" + (d.abi || "unknown") + "”. PocketLattice currently ships a benchmark for 64-bit Arm phones (arm64-v8a) only, so it cannot measure this one yet."; }
+    else if (info.battery_saver) { warn.hidden = false; warn.textContent = "Battery saver is on. It slows the processor down, so the numbers would not show what this phone can do. Turn it off in the phone's settings before measuring."; }
     else if (info.battery_temp_c != null && info.battery_temp_c >= 40) { warn.hidden = false; warn.textContent = "The battery is at " + info.battery_temp_c.toFixed(0) + " °C. A warm phone slows itself down; for a fair measurement let it cool for a few minutes first."; }
     else if (!info.has_taskset) { warn.hidden = false; warn.textContent = "This phone cannot pin a program to one core, so PocketLattice will measure it the way an app would run, without separating fast and efficient cores."; }
     else warn.hidden = true;
@@ -237,7 +252,7 @@
   }
 
   function handle(ev) {
-    const total = S.plan ? S.plan.total_runs * OPS_PER_RUN : 1;
+    const total = S.plan ? S.plan.total_runs * OPS_PER_RUN + (S.plan.extended_steps || 0) : 1;
     if (ev.kind === "phase") { $("nowPhase").textContent = ev.text; }
     else if (ev.kind === "plan") { S.plan = ev; }
     else if (ev.kind === "run_start") {
@@ -253,6 +268,17 @@
       r.op = ev; r.samples = ev.samples_ns.map((n) => n / 1000);
       r.val.textContent = FL.fmt(ev.median_us); r.val.classList.remove("empty");
       animateRow(r);
+    }
+    else if (ev.kind === "ext_start") {
+      $("nowPhase").textContent = ev.text; $("nowRun").textContent = "Full study";
+      $("nowDetail").textContent = ev.cpu == null ? "Android decides which core to use." : "Pinned to processor " + ev.cpu + ", the fastest kind this phone has.";
+      if (ev.battery_temp_c != null) $("nowTemp").textContent = "Battery " + ev.battery_temp_c.toFixed(1) + " °C";
+    }
+    else if (ev.kind === "ext_op") { S.opsSeen++; setProgress(S.opsSeen / total); $("nowDetail").textContent = opLabel(ev.name) + ": " + FL.fmt(ev.median_us); }
+    else if (ev.kind === "sustain") {
+      S.opsSeen++; setProgress(S.opsSeen / total);
+      const extra = [ev.cpu_khz ? (ev.cpu_khz / 1e6).toFixed(2) + " GHz" : null, ev.battery_temp_dc != null ? (ev.battery_temp_dc / 10).toFixed(1) + " °C" : null].filter(Boolean).join(" · ");
+      $("nowDetail").textContent = (ev.phase === "load" ? Math.round(ev.calls / 2).toLocaleString("en") + " requests attested a second" : ev.phase === "idle" ? "Resting first, to read the baseline" : "Resting again, to see it recover") + (extra ? " · " + extra : "");
     }
     else if (ev.kind === "run_end") { if (!ev.ok) toast("One run could not be completed (" + (ev.reason || "no output") + "). PocketLattice continues with the others."); else if (ev.battery_temp_c != null) $("nowTemp").textContent = "Battery " + ev.battery_temp_c.toFixed(1) + " °C"; }
     else if (ev.kind === "cooldown") { $("nowPhase").textContent = "A short pause"; $("nowDetail").textContent = "Letting the processor settle for " + Math.round(ev.seconds) + " seconds before the next run."; }
@@ -273,7 +299,7 @@
   }
   /* "Acme" + "Acme X1" should read "Acme X1" */
   const deviceName = (d) => { const mk = (d.manufacturer || "").trim(), md = (d.model || "").trim(); return (md.toLowerCase().startsWith(mk.toLowerCase()) ? md : [mk, md].filter(Boolean).join(" ")) || "This phone"; };
-  const modesOf = (R) => ["fast", "efficient", "unpinned"].filter((m) => R.summary[m]).concat(Object.keys(R.summary).filter((m) => !["fast", "efficient", "unpinned"].includes(m)));
+  const modesOf = (R) => MODE_ORDER.filter((m) => R.summary[m]).concat(Object.keys(R.summary).filter((m) => !MODE_ORDER.includes(m)));
   const quantile = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.floor(q * (sorted.length - 1)))];
 
   function renderResults() {
@@ -314,6 +340,81 @@
     const you = modesOf(R).map((mode) => ({ kind: "you", label: (R.device.model || "This phone") + ", " + MODE_SHORT[mode], value: R.summary[mode]["pq-768-65|attest"].median_us, detail: R.demo ? "Recorded demonstration" : "Measured just now" }));
     const ref = S.reference.filter((d) => d.median_us && d.median_us["pq-768-65|attest"] && d.run_id !== R.run_id).map((d) => ({ kind: "ref", label: d.label, value: d.median_us["pq-768-65|attest"], detail: d.detail }));
     FL.rank($("chartRank"), you.concat(ref));
+    renderExtended(R);
+  }
+
+  /* ---- the full study: every parameter set, hybrids, sizes, sustained load */
+  const bytes = (n) => n.toLocaleString("en") + " B";
+  function renderExtended(R) {
+    const X = R.extended, block = $("extBlock");
+    block.hidden = !X;
+    if (!X) return;
+    const core = R.summary[X.mode] || R.summary[modesOf(R)[0]];
+    const med = (name) => (X.ops[name] ? X.ops[name].median_us : core[name] ? core[name].median_us : null);
+    const rowsFor = (list, action) => list.map(([key, label, kind]) => ({ label, kind, value: med(key + "|" + action) })).filter((r) => r.value != null);
+    const few = ["SLH-DSA-SHA2-128f|sign", "SLH-DSA-SHA2-128s|sign"].filter((k) => X.ops[k]).map((k) => X.ops[k].n);
+    const sparse = med("pq-768-65|attest_sparse"), steady = med("pq-768-65|attest"), b32 = X.build32 && X.build32.ops["pq-768-65|attest"];
+    $("extSub").textContent = `Measured on the ${MODE_SHORT[X.mode] || X.mode}, ${X.iterations} calls for each operation` + (few.length ? ` (${Math.min(...few)} to ${Math.max(...few)} for hash-based signing, which is slow)` : "") + "." +
+      (sparse && steady ? ` Called once every quarter of a second, the way a mostly idle app would, attesting a request takes ${FL.fmt(sparse)}, ${(sparse / steady).toFixed(1)} times the back-to-back figure, because the processor slows its clock between calls.` : "") +
+      (b32 && steady ? ` Built as 32-bit code it takes ${FL.fmt(b32.median_us)}, ${(b32.median_us / steady).toFixed(1)} times as long.` : "");
+    FL.dots($("chartLevels"), [
+      { title: "Encapsulate a key", rows: rowsFor(KEMS, "encaps") },
+      { title: "Decapsulate a key", rows: rowsFor(KEMS, "decaps") },
+      { title: "Sign", rows: rowsFor(SIGS, "sign") },
+      { title: "Verify a signature", rows: rowsFor(SIGS, "verify") },
+    ].filter((g) => g.rows.length), { aria: "Dot plot of the median time of each scheme, on a logarithmic axis" });
+
+    const hyb = [
+      ["Encapsulate a key", "X25519MLKEM768|encaps", "ML-KEM-768|encaps", "X25519|encaps", "X25519 with ML-KEM-768", "ML-KEM-768", "X25519"],
+      ["Decapsulate a key", "X25519MLKEM768|decaps", "ML-KEM-768|decaps", "X25519|decaps", "X25519 with ML-KEM-768", "ML-KEM-768", "X25519"],
+      ["Sign", "ML-DSA-65+Ed25519|sign", "ML-DSA-65|sign", "Ed25519|sign", "ML-DSA-65 with Ed25519", "ML-DSA-65", "Ed25519"],
+      ["Verify a signature", "ML-DSA-65+Ed25519|verify", "ML-DSA-65|verify", "Ed25519|verify", "ML-DSA-65 with Ed25519", "ML-DSA-65", "Ed25519"],
+      ["Attest a request", "hybrid|attest", "pq-768-65|attest", "classical|attest", "Hybrid suite", "ML-KEM-768 + ML-DSA-65", "X25519 + ECDSA P-256"],
+      ["Open a signed reply", "hybrid|open_reply_signed", "pq-768-65|open_reply_signed", "classical|open_reply_signed", "Hybrid suite", "ML-KEM-768 + ML-DSA-65", "X25519 + ECDSA P-256"],
+      ["Open a bound reply", "hybrid|open_reply_bound", "pq-768-65|open_reply_bound", "classical|open_reply_bound", "Hybrid suite", "ML-KEM-768", "X25519"],
+    ].map(([label, h, p, c, hyName, pqName, clName]) => ({ label, hy: med(h), pq: med(p), cl: med(c), hyName, pqName, clName })).filter((r) => r.hy != null && r.pq != null && r.cl != null);
+    $("hybridFigure").hidden = !hyb.length;
+    if (hyb.length) FL.bars($("chartHybrid"), hyb);
+
+    const tlsGroups = [
+      { title: "The client's side", rows: rowsFor(TLS, "handshake_client") },
+      { title: "The server's side", rows: rowsFor(TLS, "handshake_server") },
+    ].filter((g) => g.rows.length);
+    $("tlsFigure").hidden = !tlsGroups.length;
+    if (tlsGroups.length) FL.dots($("chartTls"), tlsGroups, { aria: "Dot plot of the time each side spends in a TLS 1.3 handshake, on a logarithmic axis" });
+
+    const sizes = (R.benchmark && R.benchmark.sizes) || {};
+    const sizeRows = (list, field) => list.map(([key, label, kind]) => ({ label, kind, value: sizes[key] && sizes[key][field] })).filter((r) => r.value);
+    const sizeGroups = [
+      { title: "Public key", rows: sizeRows(KEMS.concat(SIGS), "public_key") },
+      { title: "Ciphertext of a key exchange", rows: sizeRows(KEMS, "ciphertext") },
+      { title: "Signature", rows: sizeRows(SIGS, "signature") },
+      { title: "TLS 1.3 handshake, sent by the client", rows: sizeRows(TLS, "client_bytes") },
+      { title: "TLS 1.3 handshake, sent by the server", rows: sizeRows(TLS, "server_bytes") },
+    ].filter((g) => g.rows.length);
+    $("figF").closest(".figure").hidden = !sizeGroups.length;
+    if (sizeGroups.length) FL.dots($("chartSizes"), sizeGroups, { fmt: bytes, tick: (t) => (t >= 1000 ? t / 1000 + " kB" : t + " B"), what: "Size", aria: "Dot plot of the size in bytes of public keys, ciphertexts and signatures, on a logarithmic axis" });
+
+    const L = X.sustained, W = L && (L.windows || []);
+    $("sustainFigure").hidden = !(W && W.some((w) => w.phase === "load"));
+    if (!L || $("sustainFigure").hidden) return;
+    const win = L.window_s || 2, load = W.filter((w) => w.phase === "load"), rate = (w) => w.calls / win;
+    const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length, n = Math.max(1, Math.round(10 / win));
+    const first = avg(load.slice(0, n).map(rate)), last = avg(load.slice(-n).map(rate)), change = (last - first) / first;
+    const fl = load.map((w) => w.cpu_khz).filter((v) => v != null), temps = W.map((w) => w.battery_temp_dc).filter((v) => v != null);
+    $("sustainSub").textContent = `Requests attested back to back for ${L.load_s} seconds on the ${MODE_SHORT[X.mode] || X.mode}, after ${L.idle_s} idle seconds and before ${L.rest_s} more. ` +
+      (Math.abs(change) < 0.05 ? `The phone held about ${Math.round(last).toLocaleString("en")} requests a second from start to finish.`
+        : `It started at ${Math.round(first).toLocaleString("en")} requests a second and ended at ${Math.round(last).toLocaleString("en")}, ${Math.abs(Math.round(change * 100))}% ${change < 0 ? "lower" : "higher"}.`) +
+      (fl.length && Math.min(...fl) < 0.9 * Math.max(...fl) ? ` The processor's clock fell from ${(Math.max(...fl) / 1e6).toFixed(2)} to ${(Math.min(...fl) / 1e6).toFixed(2)} GHz.` : "") +
+      (temps.length > 1 ? ` The battery went from ${(temps[0] / 10).toFixed(1)} to ${(Math.max(...temps) / 10).toFixed(1)} °C.` : "");
+    const series = (f, phases) => W.filter((w) => !phases || phases.includes(w.phase)).map((w) => ({ x: Math.round(w.t_s), y: f(w) })).filter((d) => d.y != null && isFinite(d.y));
+    const zone = series((w) => (w.zone_max_mc != null ? w.zone_max_mc / 1000 : null)), batt = series((w) => (w.battery_temp_dc != null ? w.battery_temp_dc / 10 : null));
+    FL.lines($("chartSustain"), [
+      { title: "Requests attested a second", points: series(rate), fmt: (v) => Math.round(v).toLocaleString("en") },
+      { title: "Clock of the core it ran on", points: series((w) => (w.cpu_khz != null ? w.cpu_khz / 1e6 : null)), fmt: (v) => v.toFixed(2) + " GHz" },
+      zone.length > 1 ? { title: "Hottest sensor", points: zone, fmt: (v) => v.toFixed(1) + " °C", zero: false } : { title: "Battery temperature", points: batt, fmt: (v) => v.toFixed(1) + " °C", zero: false },
+    ], [{ from: 0, to: L.idle_s, label: "idle", shade: true }, { from: L.idle_s, to: L.idle_s + L.load_s, label: "under load" }, { from: L.idle_s + L.load_s, to: L.idle_s + L.load_s + L.rest_s, label: "idle", shade: true }],
+      { aria: "Line charts of requests per second, processor clock and temperature during the sustained-load test" });
   }
 
   /* ------------------------------------------------------------ share */
@@ -324,7 +425,7 @@
     const hidden = !!(R.anonymised || R.device.model_hidden);
     $("inFile1").textContent = hidden ? "The Android version (maker and model are hidden)" : "Phone maker, model and Android version";
     $("inFile2").textContent = hidden ? "The kinds of processor core (the chipset's name is hidden)" : "Chipset and its processor cores";
-    const calls = R.runs.reduce((a, r) => a + Object.values(r.ops).reduce((b, o) => b + o.n, 0), 0);
+    const calls = R.runs.reduce((a, r) => a + Object.values(r.ops).reduce((b, o) => b + o.n, 0), 0) + (R.extended ? Object.values(R.extended.ops).reduce((b, o) => b + o.n, 0) : 0);
     $("fileInfo").textContent = `${R.runs.length} runs · ${calls.toLocaleString("en")} timed calls · about ${Math.round(JSON.stringify(R).length / 1024)} KB`;
     $("downloadBtn").href = "/api/result/download?t=" + encodeURIComponent(TOKEN);
     $("downloadBtn").setAttribute("download", S.file);
@@ -369,6 +470,10 @@
     const chipset = [R.device.soc_manufacturer, R.device.soc_model].filter(Boolean).join(" ");
     modesOf(R).forEach((mode) => Object.entries(R.summary[mode]).forEach(([op, s]) =>
       rows.push([deviceName(R.device), chipset, R.device.android_release, mode, op, s.runs, R.benchmark.iterations, s.median_us, s.min_run_median_us, s.max_run_median_us, s.p99_us])));
+    if (R.extended) Object.entries(R.extended.ops).forEach(([op, o]) =>
+      rows.push([deviceName(R.device), chipset, R.device.android_release, R.extended.mode + " (full study)", op, 1, o.n, o.median_us, o.median_us, o.median_us, o.p99_us]));
+    if (R.extended && R.extended.build32) Object.entries(R.extended.build32.ops).forEach(([op, o]) =>
+      rows.push([deviceName(R.device), chipset, R.device.android_release, R.extended.mode + " (32-bit build)", op, 1, o.n, o.median_us, o.median_us, o.median_us, o.p99_us]));
     return rows.map((r) => r.map(q).join(",")).join("\r\n") + "\r\n";
   }
   $("csvBtn").addEventListener("click", () => {

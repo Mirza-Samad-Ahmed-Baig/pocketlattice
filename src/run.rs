@@ -16,7 +16,27 @@ pub fn profiles() -> Value {
         "quick": {"iterations": 150, "repeats": 1, "cooldown_s": 4, "label": "Quick", "about": "about 1 minute"},
         "standard": {"iterations": 300, "repeats": 2, "cooldown_s": 8, "label": "Standard", "about": "about 3 minutes"},
         "thorough": {"iterations": 500, "repeats": 3, "cooldown_s": 12, "label": "Thorough", "about": "about 6 minutes"},
+        "study": {"iterations": 500, "repeats": 3, "cooldown_s": 12, "label": "Full study", "about": "about 10 minutes", "extended": true,
+                  "note": "also every kind of core, every parameter set, hybrids, hash-based signatures, whole TLS 1.3 handshakes, sporadic use and a minute of sustained load"},
     })
+}
+
+/// What the extended part of a study run adds: timed operations, and two-second windows of sustained load.
+const EXT_SETS: &str = "params,hybrid,slh,tls,sparse";
+const EXT_OPS: u64 = 47;
+const CORE_OPS: u64 = 20;
+const SUSTAIN_SECONDS: u64 = 60;
+const SUSTAIN_WINDOWS: u64 = (SUSTAIN_SECONDS + 20) / 2;
+
+/// Everything one invocation of the benchmark printed.
+#[derive(Default)]
+struct Output {
+    ops: Map<String, Value>,
+    sizes: Map<String, Value>,
+    skipped: Vec<Value>,
+    sustain: Option<Value>,
+    windows: Vec<Value>,
+    err: String,
 }
 
 enum Stop {
@@ -100,6 +120,20 @@ impl Run {
         digits.parse::<f64>().map(|t| json!(t / 10.0)).unwrap_or(Value::Null)
     }
 
+    /// How busy the phone is (one-minute load average) and Android's own thermal status (0 is "none").
+    fn conditions(&self, adb: &Adb, dev: &str) -> (Value, Value) {
+        let out = adb.shell(dev, "echo \"load:$(cat /proc/loadavg)\"; echo \"thermal:$(dumpsys thermalservice 2>/dev/null | grep -m1 'Thermal Status')\"", Duration::from_secs(10)).stdout;
+        let (mut load, mut thermal) = (Value::Null, Value::Null);
+        for line in out.lines() {
+            if let Some(rest) = line.trim().strip_prefix("load:") {
+                if let Some(v) = rest.split_whitespace().next().and_then(|w| w.parse::<f64>().ok()) { load = json!(v); }
+            } else if let Some(rest) = line.trim().strip_prefix("thermal:") {
+                if let Some(v) = rest.rsplit(':').next().and_then(|w| w.trim().parse::<u64>().ok()) { thermal = json!(v); }
+            }
+        }
+        (load, thermal)
+    }
+
     // ---------------------------------------------------------------- a real phone
     fn measure(&self, adb: &Adb, dev: &str, profile: &str, credit: &str, hide: bool) -> Result<(), Stop> {
         let result = self.measure_inner(adb, dev, profile, credit, hide);
@@ -127,9 +161,13 @@ impl Run {
         let name = binary_for(&abi).ok_or_else(|| Stop::Failed(format!("This phone reports the processor type '{abi}', which PocketLattice has no benchmark for yet.")))?;
         let binary = Bins::get(name).ok_or_else(|| Stop::Failed(format!("The benchmark for {abi} is missing from this build of PocketLattice.")))?;
         let sha = util::sha256_hex(&binary.data);
-        let modes = plan_modes(probe["device"]["cores"].as_array().map(|v| v.as_slice()).unwrap_or(&[]), probe["has_taskset"].as_bool().unwrap_or(false));
+        let extended = prof["extended"].as_bool().unwrap_or(false);
+        let modes = plan_modes(probe["device"]["cores"].as_array().map(|v| v.as_slice()).unwrap_or(&[]), probe["has_taskset"].as_bool().unwrap_or(false), extended);
         let total = modes.len() as u64 * repeats;
-        self.emit("plan", json!({"device": probe["device"], "modes": modes, "repeats": repeats, "iterations": iterations, "total_runs": total}));
+        // a 64-bit phone that still runs 32-bit programs is measured once more with the 32-bit build
+        let bins32 = if extended && abi == "arm64-v8a" && probe["device"]["abi32"].as_str().unwrap_or("").starts_with("armeabi-v7a") { Bins::get("pqbench-arm") } else { None };
+        self.emit("plan", json!({"device": probe["device"], "modes": modes, "repeats": repeats, "iterations": iterations, "total_runs": total,
+            "extended": extended, "extended_steps": if extended { EXT_OPS + SUSTAIN_WINDOWS + if bins32.is_some() { CORE_OPS } else { 0 } } else { 0 }}));
 
         self.emit("phase", json!({"name": "push", "text": "Copying the benchmark to the phone's temporary folder"}));
         let local = std::env::temp_dir().join(format!("pocketlattice-{}", util::hex(&util::random_bytes(6))));
@@ -145,21 +183,28 @@ impl Run {
 
         let mut runs: Vec<Value> = Vec::new();
         let mut meta = Map::new();
+        let mut sizes = Map::new();
         let mut done = 0u64;
         for rep in 1..=repeats {
             for m in &modes {
                 self.stopped()?;
                 let mode = m["mode"].as_str().unwrap_or("unpinned");
                 let before = self.battery(adb, dev);
+                let (load, thermal) = self.conditions(adb, dev);
                 self.emit("run_start", json!({"mode": mode, "cpu": m["cpu"], "rep": rep, "index": done, "total": total, "battery_temp_c": before}));
                 let prefix = m["cpu"].as_u64().map(|c| format!("taskset {:x} ", 1u64 << c)).unwrap_or_default();
                 let script = format!("# pocketlattice:run\ncd {REMOTE_DIR} && {prefix}./pqbench {iterations} {mode}-{rep}");
-                let (ops, err) = self.stream(adb, dev, &script, mode, rep, &mut meta)?;
+                let out = self.stream(adb, dev, &script, "op", mode, rep, &mut meta)?;
                 let after = self.battery(adb, dev);
+                for (alg, size) in out.sizes { sizes.insert(alg, size); }
+                let (ops, err) = (out.ops, out.err);
                 if ops.is_empty() {
                     self.emit("run_end", json!({"mode": mode, "rep": rep, "ok": false, "reason": if err.is_empty() { "no output".to_string() } else { err }}));
                 } else {
-                    runs.push(json!({"mode": mode, "cpu": m["cpu"], "rep": rep, "battery_temp_c_before": before, "battery_temp_c_after": after, "ops": ops}));
+                    let mut run = json!({"mode": mode, "cpu": m["cpu"], "rep": rep, "battery_temp_c_before": before, "battery_temp_c_after": after, "ops": ops});
+                    if !load.is_null() { run["load_before"] = load; }
+                    if !thermal.is_null() { run["thermal_status_before"] = thermal; }
+                    runs.push(run);
                     self.emit("run_end", json!({"mode": mode, "rep": rep, "ok": true, "battery_temp_c": after}));
                 }
                 done += 1;
@@ -173,14 +218,85 @@ impl Run {
             return Err(Stop::Failed("The benchmark produced no measurements on this phone.".into()));
         }
 
+        // ---- the extended part of a study run: on the fastest core where the phone lets us choose
+        let mut extended_part = None;
+        if extended {
+            let m = &modes[0];
+            let mode = m["mode"].as_str().unwrap_or("unpinned");
+            let prefix = m["cpu"].as_u64().map(|c| format!("taskset {:x} ", 1u64 << c)).unwrap_or_default();
+            let ext_iterations = iterations.min(300);
+            let mut ignored = Map::new();
+            self.emit("cooldown", json!({"seconds": cooldown}));
+            self.pause(cooldown)?;
+            let before = self.battery(adb, dev);
+            self.emit("ext_start", json!({"part": "algorithms", "mode": mode, "cpu": m["cpu"], "text": "Every parameter set, hybrids and hash-based signatures", "battery_temp_c": before}));
+            let script = format!("# pocketlattice:run\ncd {REMOTE_DIR} && {prefix}./pqbench {ext_iterations} extended {EXT_SETS}");
+            let algos = self.stream(adb, dev, &script, "ext_op", mode, 1, &mut ignored)?;
+            for (alg, size) in &algos.sizes { sizes.insert(alg.clone(), size.clone()); }
+            self.emit("cooldown", json!({"seconds": cooldown}));
+            self.pause(cooldown)?;
+            let before_load = self.battery(adb, dev);
+            self.emit("ext_start", json!({"part": "sustained", "mode": mode, "cpu": m["cpu"], "text": "A minute of sustained load", "battery_temp_c": before_load}));
+            let script = format!("# pocketlattice:run\ncd {REMOTE_DIR} && {prefix}./pqbench 10 sustained sustain:{SUSTAIN_SECONDS}");
+            let load = self.stream(adb, dev, &script, "ext_op", mode, 1, &mut ignored)?;
+            let after_load = self.battery(adb, dev);
+            let mut build32 = None;
+            if let Some(bin) = bins32 {
+                self.emit("cooldown", json!({"seconds": cooldown}));
+                self.pause(cooldown)?;
+                let local = std::env::temp_dir().join(format!("pocketlattice-{}", util::hex(&util::random_bytes(6))));
+                let pushed = std::fs::write(&local, &bin.data).is_ok() && adb.push(dev, &local, &format!("{REMOTE_DIR}/pqbench32")).ok;
+                let _ = std::fs::remove_file(&local);
+                if pushed {
+                    adb.shell(dev, &format!("chmod 755 {REMOTE_DIR}/pqbench32"), Duration::from_secs(15));
+                    self.emit("ext_start", json!({"part": "build32", "mode": mode, "cpu": m["cpu"], "text": "The same measurements built as 32-bit code", "battery_temp_c": self.battery(adb, dev)}));
+                    let script = format!("# pocketlattice:run\ncd {REMOTE_DIR} && {prefix}./pqbench32 {ext_iterations} build32 core");
+                    let out = self.stream(adb, dev, &script, "ext_op", mode, 1, &mut ignored)?;
+                    if !out.ops.is_empty() {
+                        build32 = Some(json!({"abi": "armeabi-v7a", "binary_sha256": util::sha256_hex(&bin.data), "iterations": ext_iterations, "ops": out.ops}));
+                    }
+                }
+            }
+            if algos.ops.is_empty() && load.windows.is_empty() {
+                self.emit("run_end", json!({"mode": "extended", "rep": 1, "ok": false, "reason": if algos.err.is_empty() { "no output".to_string() } else { algos.err.clone() }}));
+            } else {
+                let mut part = json!({"mode": mode, "cpu": m["cpu"], "iterations": ext_iterations, "sets": EXT_SETS,
+                    "battery_temp_c_before": before, "ops": algos.ops, "skipped": algos.skipped});
+                if let Some(mut head) = load.sustain {
+                    head["windows"] = json!(load.windows);
+                    head["battery_temp_c_before"] = before_load;
+                    head["battery_temp_c_after"] = after_load;
+                    part["sustained"] = head;
+                }
+                if let Some(b) = build32 {
+                    part["build32"] = b;
+                }
+                extended_part = Some(part);
+            }
+        }
+
         let mut benchmark = Map::new();
         benchmark.insert("binary_sha256".into(), json!(sha));
         benchmark.extend(meta);
+        if !sizes.is_empty() {
+            benchmark.insert("sizes".into(), Value::Object(sizes));
+        }
+        if let Some(on) = probe["battery_saver"].as_bool() {
+            benchmark.insert("battery_saver".into(), json!(on));
+        }
+        for key in ["battery_level", "battery_health", "battery_status", "battery_cycles"] {
+            if let Some(v) = probe[key].as_i64() {
+                benchmark.insert(key.into(), json!(v));
+            }
+        }
         let mut result = json!({
             "schema": SCHEMA, "tool_version": VERSION, "run_id": util::uuid4(), "created_utc": util::utc_iso(), "demo": false,
             "profile": profile, "host_os": host_os(), "device": probe["device"], "benchmark": benchmark, "modes": modes,
             "summary": summarise(&runs), "runs": runs,
         });
+        if let Some(part) = extended_part {
+            result["extended"] = part;
+        }
         if hide {
             result["anonymised"] = json!(true);
         }
@@ -199,37 +315,55 @@ impl Run {
     }
 
     /// Run the benchmark and follow its output: one JSON object per line.
-    fn stream(&self, adb: &Adb, dev: &str, script: &str, mode: &str, rep: u64, meta: &mut Map<String, Value>) -> Result<(Map<String, Value>, String), Stop> {
+    fn stream(&self, adb: &Adb, dev: &str, script: &str, event: &str, mode: &str, rep: u64, meta: &mut Map<String, Value>) -> Result<Output, Stop> {
         let mut child = adb.spawn_shell(dev, script).map_err(Stop::Failed)?;
         let stdout = child.stdout.take();
         let mut stderr = child.stderr.take();
         *self.child.lock().unwrap() = Some(child);
-        let mut ops = Map::new();
-        let mut err = String::new();
+        let mut got = Output::default();
         if let Some(out) = stdout {
             for line in BufReader::new(out).lines() {
                 let Ok(line) = line else { break };
                 let line = line.trim();
                 if !line.starts_with('{') {
-                    if !line.is_empty() { err = line.chars().take(200).collect(); }
+                    if !line.is_empty() { got.err = line.chars().take(200).collect(); }
                     continue;
                 }
                 let Ok(Value::Object(mut msg)) = serde_json::from_str::<Value>(line) else { continue };
                 match msg.remove("type").as_ref().and_then(|t| t.as_str()) {
                     Some("start") => {
-                        for key in ["openssl", "body_bytes", "iterations"] {
+                        for key in ["openssl", "body_bytes", "iterations", "cpu_settings", "clock_res_ns", "timer_overhead_ns"] {
                             if let Some(v) = msg.get(key) { meta.insert(key.into(), v.clone()); }
                         }
                     }
+                    Some("end") => {
+                        // the most memory the benchmark ever held, over all its runs
+                        let seen = meta.get("max_rss_kb").and_then(|v| v.as_u64()).unwrap_or(0);
+                        if let Some(kb) = msg.get("max_rss_kb").and_then(|v| v.as_u64()) { meta.insert("max_rss_kb".into(), json!(kb.max(seen))); }
+                    }
                     Some("op") => {
                         let Some(Value::String(name)) = msg.remove("name") else { continue };
-                        let mut event = Map::new();
-                        event.insert("mode".into(), json!(mode));
-                        event.insert("rep".into(), json!(rep));
-                        event.insert("name".into(), json!(name));
-                        event.extend(msg.clone());
-                        self.emit("op", Value::Object(event));
-                        ops.insert(name, Value::Object(msg));
+                        let mut fields = Map::new();
+                        fields.insert("mode".into(), json!(mode));
+                        fields.insert("rep".into(), json!(rep));
+                        fields.insert("name".into(), json!(name));
+                        fields.extend(msg.clone());
+                        if event == "op" {
+                            self.emit("op", Value::Object(fields));
+                        } else {
+                            fields.remove("samples_ns"); // the extended operations are listed, not drawn dot by dot
+                            self.emit(event, Value::Object(fields));
+                        }
+                        got.ops.insert(name, Value::Object(msg));
+                    }
+                    Some("size") => {
+                        if let Some(Value::String(alg)) = msg.remove("alg") { got.sizes.insert(alg, Value::Object(msg)); }
+                    }
+                    Some("skip") => got.skipped.push(Value::Object(msg)),
+                    Some("sustain_start") => got.sustain = Some(Value::Object(msg)),
+                    Some("sustain") => {
+                        self.emit("sustain", Value::Object(msg.clone()));
+                        got.windows.push(Value::Object(msg));
                     }
                     _ => {}
                 }
@@ -238,15 +372,15 @@ impl Run {
         if let Some(mut child) = self.child.lock().unwrap().take() {
             let _ = child.wait();
         }
-        if ops.is_empty() && err.is_empty() {
+        if got.ops.is_empty() && got.windows.is_empty() && got.err.is_empty() {
             if let Some(e) = stderr.as_mut() {
                 let mut s = String::new();
                 let _ = e.take(2000).read_to_string(&mut s);
-                err = s.trim().chars().take(200).collect();
+                got.err = s.trim().chars().take(200).collect();
             }
         }
         self.stopped()?;
-        Ok((ops, err))
+        Ok(got)
     }
 
     // ---------------------------------------------------------------- the recorded run
@@ -340,16 +474,24 @@ pub fn validate(result: &Value) -> Result<String, String> {
             if !ops.contains_key(needed) { return Err(format!("run {i} lacks the operation {needed}")); }
         }
         for (name, op) in ops {
-            let n = op["n"].as_u64().ok_or(format!("run {i}, {name}: n is missing"))?;
-            let samples = op["samples_ns"].as_array().ok_or(format!("run {i}, {name}: samples are missing"))?;
-            if samples.len() as u64 != n { return Err(format!("run {i}, {name}: {} samples for n = {n}", samples.len())); }
-            let med = op["median_us"].as_f64().ok_or(format!("run {i}, {name}: median is missing"))?;
-            let mut s: Vec<f64> = samples.iter().filter_map(|v| v.as_f64()).map(|v| v / 1000.0).collect();
-            if s.len() as u64 != n || s.iter().any(|v| *v <= 0.0) { return Err(format!("run {i}, {name}: a sample is not a positive number")); }
-            s.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            let recomputed = s[((n - 1) as f64 * 0.5) as usize];
-            if (recomputed - med).abs() > 0.02 + med * 1e-3 { return Err(format!("run {i}, {name}: stated median {med} does not match the samples ({recomputed:.2})")); }
-            calls += n;
+            calls += check_op(&format!("run {i}"), name, op)?;
+        }
+    }
+    if let Some(ext) = result.get("extended") {
+        let ops = ext["ops"].as_object().ok_or("the extended part has no operations")?;
+        for (name, op) in ops {
+            calls += check_op("extended part", name, op)?;
+        }
+        if let Some(ops) = ext["build32"]["ops"].as_object() {
+            for (name, op) in ops {
+                calls += check_op("32-bit build", name, op)?;
+            }
+        }
+        if let Some(load) = ext.get("sustained") {
+            let windows = load["windows"].as_array().ok_or("the sustained-load part has no windows")?;
+            if windows.iter().any(|w| w["calls"].as_u64().is_none() || w["phase"].as_str().is_none()) {
+                return Err("a sustained-load window lacks its phase or its number of calls".into());
+            }
         }
     }
     let text = result.to_string().to_lowercase();
@@ -359,9 +501,33 @@ pub fn validate(result: &Value) -> Result<String, String> {
     Ok(format!("{} {} · Android {} · {} runs · {} timed calls", device["manufacturer"].as_str().unwrap_or(""), device["model"].as_str().unwrap_or(""), device["android_release"].as_str().unwrap_or("?"), runs.len(), calls))
 }
 
+/// One timed operation: the samples are all there, positive, and give the stated median. Returns the number of calls.
+fn check_op(place: &str, name: &str, op: &Value) -> Result<u64, String> {
+    let n = op["n"].as_u64().ok_or(format!("{place}, {name}: n is missing"))?;
+    let samples = op["samples_ns"].as_array().ok_or(format!("{place}, {name}: samples are missing"))?;
+    if n == 0 || samples.len() as u64 != n { return Err(format!("{place}, {name}: {} samples for n = {n}", samples.len())); }
+    let med = op["median_us"].as_f64().ok_or(format!("{place}, {name}: median is missing"))?;
+    let mut s: Vec<f64> = samples.iter().filter_map(|v| v.as_f64()).map(|v| v / 1000.0).collect();
+    if s.len() as u64 != n || s.iter().any(|v| *v <= 0.0) { return Err(format!("{place}, {name}: a sample is not a positive number")); }
+    s.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let recomputed = s[((n - 1) as f64 * 0.5) as usize];
+    if (recomputed - med).abs() > 0.02 + med * 1e-3 { return Err(format!("{place}, {name}: stated median {med} does not match the samples ({recomputed:.2})")); }
+    Ok(n)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_extended_part_is_checked_too() {
+        let mut rec: Value = serde_json::from_slice(&Sample::get("demo-run.json").unwrap().data).unwrap();
+        rec["extended"] = json!({"mode": "fast", "ops": {"ML-KEM-512|encaps": {"n": 3, "median_us": 2.0, "samples_ns": [1000, 2000, 3000]}},
+            "sustained": {"windows": [{"phase": "load", "calls": 10}]}});
+        validate(&rec).unwrap();
+        rec["extended"]["ops"]["ML-KEM-512|encaps"]["median_us"] = json!(9.0);
+        assert!(validate(&rec).is_err());
+    }
 
     #[test]
     fn summary_is_the_median_of_runs() {
