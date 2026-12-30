@@ -25,6 +25,8 @@ jobs:
           sleep 2
           python3 tests/drive.py http://127.0.0.1:8765/ quick /tmp/out.json
           ./target/release/pocketlattice validate /tmp/out.json
+          ./target/release/pocketlattice report /tmp/out.json /tmp/out.html
+          ./target/release/pocketlattice validate /tmp/out.html
       - name: Contributed results are valid and the gallery builds
         run: |
           ./target/release/pocketlattice validate community/*.json

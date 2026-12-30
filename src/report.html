@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PocketLattice report</title>
+<style>
+:root{--bg:#0b0d12;--surface:#12151c;--line:rgba(255,255,255,.09);--grid:#262b36;--ink:#ece8df;--ink2:#a3a8b3;--ink3:#6f7480;--pq:#338ced;--cl:#e76624;--hy:#00a888;--idle:rgba(255,255,255,.045)}
+@media (prefers-color-scheme:light){:root{--bg:#f4f1ea;--surface:#fff;--line:rgba(11,13,18,.10);--grid:#e7e5df;--ink:#17181c;--ink2:#5c6069;--ink3:#8b8f98;--pq:#257de0;--cl:#f47230;--hy:#00b894;--idle:rgba(11,13,18,.045)}}
+@media print{:root{--bg:#fff;--surface:#fff;--line:rgba(11,13,18,.14);--grid:#e7e5df;--ink:#17181c;--ink2:#5c6069;--ink3:#8b8f98;--pq:#257de0;--cl:#f47230;--hy:#00b894;--idle:rgba(11,13,18,.045)}.card,.tile{break-inside:avoid}.noprint{display:none}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:900px;margin:0 auto;padding:40px 20px 80px}
+h1{font:600 30px/1.2 Georgia,"Times New Roman",serif;margin:0 0 6px}
+h2{font:600 20px/1.3 Georgia,"Times New Roman",serif;margin:0 0 4px}
+h3{font:600 13px system-ui,sans-serif;margin:16px 0 6px}
+.meta,.sub{color:var(--ink2);margin:0}
+.sub{max-width:66ch;margin-bottom:14px}
+.note{color:var(--ink3);font-size:13px;margin:6px 0 0}
+.flag{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 10px;font-size:12.5px;color:var(--ink2);margin:0 0 10px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px 24px;margin-top:18px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:22px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.tile b{display:block;font:600 26px/1.2 Georgia,"Times New Roman",serif;margin:6px 0 2px}
+.tile span{color:var(--ink2);font-size:13px}
+.tile small{color:var(--ink3);font-size:12.5px}
+svg{width:100%;height:auto;display:block;overflow:visible}
+svg text{font:12.5px system-ui,sans-serif;fill:var(--ink)}
+svg .gh{font-weight:600}
+svg .lb{fill:var(--ink2)}
+svg .vl{font-weight:600;font-variant-numeric:tabular-nums}
+svg .tk{fill:var(--ink3);font-size:11.5px}
+.grid{stroke:var(--grid);stroke-width:1}
+.axis{stroke:var(--ink3);stroke-width:1}
+.idle{fill:var(--idle)}
+.k-pq{fill:var(--pq);background:var(--pq)}
+.k-cl{fill:var(--cl);background:var(--cl)}
+.k-hy{fill:var(--hy);background:var(--hy)}
+.ln{fill:none;stroke:var(--pq);stroke-width:2;stroke-linejoin:round}
+.dot{fill:var(--pq);stroke:var(--surface);stroke-width:1.5}
+.legend{display:flex;gap:18px;flex-wrap:wrap;color:var(--ink2);font-size:13px;margin:0 0 10px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px}
+table{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:7px 10px 7px 0;border-bottom:1px solid var(--line)}
+th{color:var(--ink2);font-weight:600}
+details summary{cursor:pointer;color:var(--ink2)}
+dl{display:grid;grid-template-columns:minmax(200px,1fr) 2fr;gap:6px 18px;margin:8px 0 0}
+dt{color:var(--ink2)}
+dd{margin:0}
+button{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--ink3);border-radius:9px;padding:7px 14px;cursor:pointer}
+button:hover{border-color:var(--ink)}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12.5px;line-height:1.4;padding:7px 10px;border-radius:8px;max-width:320px;display:none;z-index:9}
+</style>
+</head>
+<body>
+<main id="page"><noscript>This report draws its charts with a script. Open it in a browser with scripts allowed.</noscript></main>
+<div id="tip"></div>
+<script id="pl-data" type="application/json">__POCKETLATTICE_DATA__</script>
+<script>
+(function () {
+  "use strict";
+  var R = JSON.parse(document.getElementById("pl-data").textContent);
+  var D = R.device || {}, B = R.benchmark || {}, S = R.summary || {}, X = R.extended || null;
+  var XO = X && X.ops ? X.ops : {};
+
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function fmt(us) {
+    if (us >= 10000) return (us / 1000).toFixed(1) + " ms";
+    if (us >= 1000) return (us / 1000).toFixed(2) + " ms";
+    if (us >= 100) return us.toFixed(0) + " \u00b5s";
+    return us.toFixed(1) + " \u00b5s";
+  }
+  function num(n) { return Number(n).toLocaleString("en"); }
+  function nice(v) {
+    var k = Math.pow(10, Math.floor(Math.log10(v))), m = [1, 2, 2.5, 5, 10];
+    for (var i = 0; i < m.length; i++) if (m[i] * k >= v) return m[i] * k;
+    return 10 * k;
+  }
+  function median(a) { var s = a.slice().sort(function (x, y) { return x - y; }), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : 0; }
+  function med(o) { return o.median_us != null ? o.median_us : median(o.samples_ns || []) / 1000; }
+  function count(o) { return o.n != null ? o.n : (o.samples_ns || []).length; }
+
+  // rows: {h: "group heading"} or {label, v, kind, tip, vlabel}
+  function hbar(rows) {
+    var bars = rows.filter(function (r) { return r.h == null; });
+    if (!bars.length) return "";
+    var labW = 270, w = 780, plot = w - labW - 170;
+    var xmax = nice(Math.max.apply(null, bars.map(function (r) { return r.v; })) * 1.02);
+    var y = 4, out = "";
+    rows.forEach(function (r) {
+      if (r.h != null) { y += 6; out += '<text x="0" y="' + (y + 12) + '" class="gh">' + esc(r.h) + "</text>"; y += 24; return; }
+      var bw = Math.max(3, r.v / xmax * plot), rr = Math.min(4, bw / 2);
+      out += '<g data-tip="' + esc(r.tip || "") + '"><rect x="0" y="' + (y - 4) + '" width="' + w + '" height="24" fill="transparent"/>' +
+        '<text x="' + (labW - 12) + '" y="' + (y + 12) + '" text-anchor="end" class="lb">' + esc(r.label) + "</text>" +
+        '<path class="k-' + r.kind + '" d="M' + labW + "," + y + " h" + (bw - rr).toFixed(1) + " a" + rr + "," + rr + " 0 0 1 " + rr + "," + rr + " v" + (16 - 2 * rr) +
+        " a" + rr + "," + rr + " 0 0 1 -" + rr + "," + rr + " h-" + (bw - rr).toFixed(1) + ' z"/>' +
+        '<text x="' + (labW + bw + 8).toFixed(1) + '" y="' + (y + 12) + '" class="vl">' + esc(r.vlabel || fmt(r.v)) + "</text></g>";
+      y += 26;
+    });
+    var grid = "";
+    for (var i = 0; i < 5; i++) {
+      var x = (labW + plot * i / 4).toFixed(1);
+      grid += '<line x1="' + x + '" y1="0" x2="' + x + '" y2="' + y + '" class="grid"/><text x="' + x + '" y="' + (y + 16) + '" text-anchor="middle" class="tk">' + (i ? esc(fmt(xmax * i / 4)) : "0") + "</text>";
+    }
+    return '<svg viewBox="0 0 ' + w + " " + (y + 24) + '" role="img">' + grid + '<line x1="' + labW + '" y1="0" x2="' + labW + '" y2="' + y + '" class="axis"/>' + out + "</svg>";
+  }
+
+  // pts: [t seconds, value, tip]
+  function line(pts, y0, y1, fmtv, total, idle, load, div) {
+    var w = 780, h = 150, L = 64, Rm = 16, T = 8;
+    function px(t) { return L + (w - L - Rm) * t / total; }
+    function py(v) { return T + (h - T) * (1 - (v - y0) / (y1 - y0)); }
+    var o = '<rect x="' + px(0).toFixed(1) + '" y="' + T + '" width="' + (px(idle) - px(0)).toFixed(1) + '" height="' + (h - T) + '" class="idle"/>' +
+      '<rect x="' + px(idle + load).toFixed(1) + '" y="' + T + '" width="' + (px(total) - px(idle + load)).toFixed(1) + '" height="' + (h - T) + '" class="idle"/>';
+    for (var i = 0; i <= div; i++) {
+      var v = y0 + (y1 - y0) * i / div;
+      o += '<line x1="' + L + '" y1="' + py(v).toFixed(1) + '" x2="' + (w - Rm) + '" y2="' + py(v).toFixed(1) + '" class="grid"/><text x="' + (L - 8) + '" y="' + (py(v) + 4).toFixed(1) + '" text-anchor="end" class="tk">' + esc(fmtv(v)) + "</text>";
+    }
+    for (var t = 0; t <= total; t += 10) o += '<text x="' + px(t).toFixed(1) + '" y="' + (h + 16) + '" text-anchor="middle" class="tk">' + t + " s</text>";
+    o += '<polyline class="ln" points="' + pts.map(function (p) { return px(p[0]).toFixed(1) + "," + py(p[1]).toFixed(1); }).join(" ") + '"/>';
+    pts.forEach(function (p) {
+      o += '<g data-tip="' + esc(p[2]) + '"><circle cx="' + px(p[0]).toFixed(1) + '" cy="' + py(p[1]).toFixed(1) + '" r="10" fill="transparent"/><circle cx="' + px(p[0]).toFixed(1) + '" cy="' + py(p[1]).toFixed(1) + '" r="2.6" class="dot"/></g>';
+    });
+    [[0, idle, "idle"], [idle, idle + load, "under load"], [idle + load, total, "idle"]].forEach(function (s) {
+      if (s[1] > s[0]) o += '<text x="' + ((px(s[0]) + px(s[1])) / 2).toFixed(1) + '" y="' + (h + 32) + '" text-anchor="middle" class="tk">' + s[2] + "</text>";
+    });
+    return '<svg viewBox="0 0 ' + w + " " + (h + 40) + '" role="img">' + o + "</svg>";
+  }
+
+  var KIND = { cl: "Classical", pq: "Post-quantum", hy: "Hybrid: both together" };
+  function legend(kinds) { return '<div class="legend">' + kinds.map(function (k) { return '<span><i class="sw k-' + k + '"></i>' + KIND[k] + "</span>"; }).join("") + "</div>"; }
+  function tipSum(name, o) {
+    return name + ": median " + fmt(o.median_us) + "; medians of the " + o.runs + " runs from " + fmt(o.min_run_median_us) + " to " + fmt(o.max_run_median_us) + "; 99th percentile " + fmt(o.p99_us);
+  }
+  function tipExt(name, o) {
+    return name + ": median " + fmt(o.median_us) + "; middle 90% from " + fmt(o.p05_us) + " to " + fmt(o.p95_us) + "; 99th percentile " + fmt(o.p99_us) + "; " + num(o.n) + " calls";
+  }
+  function table(head, body) {
+    return "<table><thead><tr>" + head.map(function (h) { return "<th>" + esc(h) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+      body.map(function (r) { return "<tr>" + r.map(function (c) { return "<td>" + esc(c) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table>";
+  }
+  function card(title, sub, body) { return body ? '<section class="card"><h2>' + esc(title) + '</h2><p class="sub">' + esc(sub) + "</p>" + body + "</section>" : ""; }
+
+  // ------------------------------------------------------------ the phone
+  var hidden = !!(R.anonymised || D.model_hidden || !(D.manufacturer || D.model));
+  var name = "Android phone";
+  if (!hidden) {
+    var mk = String(D.manufacturer || ""), md = String(D.model || "");
+    name = md.toLowerCase().indexOf(mk.toLowerCase()) === 0 ? md : (mk + " " + md).trim();
+  }
+  var chip = hidden ? "" : [D.soc_manufacturer, D.soc_model].filter(Boolean).join(" ");
+  var groups = {}, order = [];
+  (D.cores || []).forEach(function (c) {
+    var k = (c.core || "core") + "|" + (c.max_freq_khz || 0);
+    if (!groups[k]) { groups[k] = 0; order.push(k); }
+    groups[k]++;
+  });
+  order.sort(function (a, b) { return b.split("|")[1] - a.split("|")[1]; });
+  var coresTxt = order.map(function (k) { var p = k.split("|"); return groups[k] + " \u00d7 " + p[0] + (+p[1] ? " at " + (p[1] / 1e6).toFixed(1) + " GHz" : ""); }).join(" + ");
+  var modes = R.modes || [];
+  var firstMode = S.fast ? "fast" : (modes[0] ? modes[0].mode : Object.keys(S)[0]);
+  var fast = S[firstMode] || {};
+  var onCore = firstMode === "fast" ? "on the fastest core" : "wherever Android ran it";
+  var pq = fast["pq-768-65|attest"], cl = fast["classical|attest"], hy = XO["hybrid|attest"], sparse = XO["pq-768-65|attest_sparse"];
+  var sus = X && X.sustained && (X.sustained.windows || []).length ? X.sustained : null;
+  var loadW = sus ? sus.windows.filter(function (x) { return x.phase === "load"; }) : [];
+  var rate = loadW.length ? loadW.reduce(function (a, x) { return a + x.calls; }, 0) / loadW.length / sus.window_s : 0;
+  var temps = sus ? sus.windows.filter(function (x) { return x.cpu_temp_c != null; }).map(function (x) { return [x.t_s, x.cpu_temp_c]; }) : [];
+  var calls = (R.runs || []).reduce(function (a, r) { return a + Object.keys(r.ops || {}).reduce(function (b, k) { return b + count(r.ops[k]); }, 0); }, 0);
+  Object.keys(XO).forEach(function (k) { calls += count(XO[k]); });
+  var b32 = X && X.build32 && X.build32.ops ? X.build32 : null;
+  if (b32) Object.keys(b32.ops).forEach(function (k) { calls += count(b32.ops[k]); });
+
+  var tiles = [];
+  if (pq) tiles.push(["Attesting one request, post-quantum", fmt(pq.median_us), cl ? (pq.median_us / cl.median_us).toFixed(1) + " times the classical " + fmt(cl.median_us) : onCore]);
+  if (hy && pq) tiles.push(["The same, hybrid", fmt(hy.median_us), (hy.median_us / pq.median_us).toFixed(2) + " times post-quantum alone"]);
+  if (sparse && pq) tiles.push(["In a mostly idle app", fmt(sparse.median_us), (sparse.median_us / pq.median_us).toFixed(1) + " times the back-to-back figure"]);
+  if (rate) tiles.push(["Requests a second, held for a minute", rate.toFixed(0), "post-quantum, on one core"]);
+  var tlsC = XO["TLS1.3/X25519/ECDSA-P256|handshake_client"], tlsH = XO["TLS1.3/X25519MLKEM768/ML-DSA-65|handshake_client"];
+  if (tlsC && tlsH) tiles.push(["TLS 1.3 handshake, hybrid and ML-DSA-65", fmt(tlsH.median_us), (tlsH.median_us / tlsC.median_us).toFixed(1) + " times today's " + fmt(tlsC.median_us)]);
+  if (!X && S.efficient && S.efficient["pq-768-65|attest"]) tiles.push(["The same on an efficiency core", fmt(S.efficient["pq-768-65|attest"].median_us), "where background work usually runs"]);
+  if (!X && fast["ML-KEM-768|encaps"] && fast["ML-DSA-65|sign"]) {
+    tiles.push(["Signing with ML-DSA-65", fmt(fast["ML-DSA-65|sign"].median_us), onCore]);
+    tiles.push(["Wrapping a secret with ML-KEM-768", fmt(fast["ML-KEM-768|encaps"].median_us), onCore]);
+  }
+
+  // ------------------------------------------------------------ charts
+  var MODE = { fast: "Fastest core", efficient: "Efficiency core", unpinned: "Wherever Android puts it", mid: "Middle core", mid2: "Second middle core" };
+  var rows = [];
+  modes.forEach(function (m) {
+    var s = S[m.mode];
+    if (!s || !s["pq-768-65|attest"]) return;
+    rows.push({ h: (MODE[m.mode] || m.mode) + (m.core ? " \u00b7 " + m.core + (m.max_freq_khz ? ", " + (m.max_freq_khz / 1e6).toFixed(1) + " GHz" : "") : "") });
+    if (s["classical|attest"]) rows.push({ label: "Classical", v: s["classical|attest"].median_us, kind: "cl", tip: tipSum("Classical", s["classical|attest"]) });
+    rows.push({ label: "Post-quantum", v: s["pq-768-65|attest"].median_us, kind: "pq", tip: tipSum("Post-quantum", s["pq-768-65|attest"]) });
+    if (hy && X.mode === m.mode) rows.push({ label: "Hybrid", v: hy.median_us, kind: "hy", tip: tipExt("Hybrid", hy) });
+  });
+  var chartAttest = hbar(rows);
+
+  var chartSparse = "";
+  if (sparse && XO["classical|attest_sparse"] && pq && cl) {
+    chartSparse = hbar([{ h: "Called back to back" },
+      { label: "Classical", v: cl.median_us, kind: "cl", tip: tipSum("Classical", cl) },
+      { label: "Post-quantum", v: pq.median_us, kind: "pq", tip: tipSum("Post-quantum", pq) },
+      { h: "Called once every quarter of a second" },
+      { label: "Classical", v: XO["classical|attest_sparse"].median_us, kind: "cl", tip: tipExt("Classical", XO["classical|attest_sparse"]) },
+      { label: "Post-quantum", v: sparse.median_us, kind: "pq", tip: tipExt("Post-quantum", sparse) }]);
+  }
+
+  function opRows(spec) {
+    var out = [], pending = null;
+    spec.forEach(function (it) {
+      if (typeof it === "string") { pending = it; return; }
+      var o = fast[it[1]], e = XO[it[1]], row = null;
+      if (o) row = { label: it[0], v: o.median_us, kind: it[2], tip: tipSum(it[0], o) };
+      else if (e) row = { label: it[0], v: e.median_us, kind: it[2], tip: tipExt(it[0], e) };
+      if (!row) return;
+      if (pending) { out.push({ h: pending }); pending = null; }
+      out.push(row);
+    });
+    return out;
+  }
+  var chartKem = hbar(opRows(["Making a key pair",
+    ["X25519", "X25519|keygen", "cl"], ["ML-KEM-768", "ML-KEM-768|keygen", "pq"], ["X25519 + ML-KEM-768", "X25519MLKEM768|keygen", "hy"],
+    "Wrapping a secret for the other side",
+    ["X25519", "X25519|encaps", "cl"], ["ML-KEM-768", "ML-KEM-768|encaps", "pq"], ["X25519 + ML-KEM-768", "X25519MLKEM768|encaps", "hy"],
+    "Unwrapping it",
+    ["X25519", "X25519|decaps", "cl"], ["ML-KEM-768", "ML-KEM-768|decaps", "pq"], ["X25519 + ML-KEM-768", "X25519MLKEM768|decaps", "hy"]]));
+  var chartSig = hbar(opRows(["Signing",
+    ["ECDSA P-256", "ECDSA-P256|sign", "cl"], ["Ed25519", "Ed25519|sign", "cl"], ["ML-DSA-65", "ML-DSA-65|sign", "pq"],
+    ["ML-DSA-65 + Ed25519", "ML-DSA-65+Ed25519|sign", "hy"], ["ML-DSA-65 + ECDSA P-256", "ML-DSA-65+ECDSA-P256|sign", "hy"],
+    "Checking a signature",
+    ["ECDSA P-256", "ECDSA-P256|verify", "cl"], ["Ed25519", "Ed25519|verify", "cl"], ["ML-DSA-65", "ML-DSA-65|verify", "pq"],
+    ["ML-DSA-65 + Ed25519", "ML-DSA-65+Ed25519|verify", "hy"], ["ML-DSA-65 + ECDSA P-256", "ML-DSA-65+ECDSA-P256|verify", "hy"]]));
+  var kemHy = !!XO["X25519MLKEM768|keygen"], sigHy = !!XO["ML-DSA-65+Ed25519|sign"];
+
+  var chartLevels = "";
+  if (XO["ML-KEM-512|encaps"] && XO["ML-KEM-1024|encaps"]) {
+    rows = [{ h: "ML-KEM: wrapping and unwrapping together" }];
+    [512, 768, 1024].forEach(function (n) {
+      var e = fast["ML-KEM-" + n + "|encaps"] || XO["ML-KEM-" + n + "|encaps"], d = fast["ML-KEM-" + n + "|decaps"] || XO["ML-KEM-" + n + "|decaps"];
+      if (e && d) rows.push({ label: "ML-KEM-" + n, v: e.median_us + d.median_us, kind: "pq", tip: "ML-KEM-" + n + ": wrap " + fmt(e.median_us) + ", unwrap " + fmt(d.median_us) });
+    });
+    rows = rows.concat(opRows(["ML-DSA: signing",
+      ["ML-DSA-44", "ML-DSA-44|sign", "pq"], ["ML-DSA-65", "ML-DSA-65|sign", "pq"], ["ML-DSA-87", "ML-DSA-87|sign", "pq"],
+      "ML-DSA: checking a signature",
+      ["ML-DSA-44", "ML-DSA-44|verify", "pq"], ["ML-DSA-65", "ML-DSA-65|verify", "pq"], ["ML-DSA-87", "ML-DSA-87|verify", "pq"]]));
+    chartLevels = hbar(rows);
+  }
+
+  var sizes = B.sizes || {};
+  rows = [];
+  [["X25519/ECDSA-P256", "X25519 \u00b7 ECDSA P-256", "cl"], ["X25519MLKEM768/ECDSA-P256", "Hybrid KEM \u00b7 ECDSA P-256", "hy"],
+    ["X25519MLKEM768/ML-DSA-44", "Hybrid KEM \u00b7 ML-DSA-44", "hy"], ["X25519MLKEM768/ML-DSA-65", "Hybrid KEM \u00b7 ML-DSA-65", "hy"],
+    ["MLKEM768/ML-DSA-65", "ML-KEM-768 \u00b7 ML-DSA-65", "pq"], ["MLKEM1024/ML-DSA-87", "ML-KEM-1024 \u00b7 ML-DSA-87", "pq"]].forEach(function (t) {
+    var c = XO["TLS1.3/" + t[0] + "|handshake_client"], s = XO["TLS1.3/" + t[0] + "|handshake_server"], z = sizes["TLS1.3/" + t[0]] || {};
+    if (!c) return;
+    var wire = (z.client_bytes || 0) + (z.server_bytes || 0);
+    rows.push({ label: t[1], v: c.median_us, kind: t[2],
+      tip: t[1] + ": the phone's side " + fmt(c.median_us) + " (99th percentile " + fmt(c.p99_us) + ")" + (s ? "; the server's side, also run on the phone, " + fmt(s.median_us) : "") +
+        (wire ? "; " + num(z.client_bytes || 0) + " bytes sent and " + num(z.server_bytes || 0) + " received" : ""),
+      vlabel: fmt(c.median_us) + (wire ? " \u00b7 " + (wire / 1000).toFixed(1) + " kB" : "") });
+  });
+  var chartTls = hbar(rows);
+
+  var susBody = "", susSub = "";
+  if (sus) {
+    var total = sus.idle_s + sus.load_s + sus.rest_s, ws = sus.window_s;
+    var top = nice(Math.max.apply(null, sus.windows.map(function (x) { return x.calls; })) / ws * 1.05 || 1);
+    susBody = "<h3>Requests attested a second</h3>" + line(sus.windows.map(function (x) { return [x.t_s, x.calls / ws, x.t_s.toFixed(0) + " s: " + (x.calls / ws).toFixed(0) + " requests a second"]; }),
+      0, top, function (v) { return v.toFixed(0); }, total, sus.idle_s, sus.load_s, 4);
+    var khzPts = sus.windows.filter(function (x) { return x.cpu_khz; });
+    if (khzPts.length) {
+      var gtop = Math.max(1, Math.ceil(Math.max.apply(null, khzPts.map(function (x) { return x.cpu_khz; })) / 1e6));
+      susBody += "<h3>Clock of the core it ran on</h3>" + line(khzPts.map(function (x) { return [x.t_s, x.cpu_khz / 1e6, x.t_s.toFixed(0) + " s: " + (x.cpu_khz / 1e6).toFixed(2) + " GHz"]; }),
+        0, gtop, function (v) { return v.toFixed(1) + " GHz"; }, total, sus.idle_s, sus.load_s, gtop <= 4 ? gtop : 4);
+    }
+    if (temps.length > 1) {
+      var tv = temps.map(function (t) { return t[1]; }), lo = Math.floor(Math.min.apply(null, tv) / 4) * 4, hi = Math.max(lo + 4, Math.ceil(Math.max.apply(null, tv) / 4) * 4);
+      susBody += "<h3>Processor temperature</h3>" + line(temps.map(function (t) { return [t[0], t[1], t[0].toFixed(0) + " s: " + t[1].toFixed(1) + " \u00b0C"]; }),
+        lo, hi, function (v) { return v.toFixed(0) + " \u00b0C"; }, total, sus.idle_s, sus.load_s, Math.min(6, (hi - lo) / 4));
+    }
+    var first = loadW.slice(0, 5), last = loadW.slice(-5);
+    var r0 = first.reduce(function (a, x) { return a + x.calls; }, 0) / (first.length || 1), r1 = last.reduce(function (a, x) { return a + x.calls; }, 0) / (last.length || 1);
+    susSub = "Post-quantum requests attested back to back for " + sus.load_s + " seconds " + onCore + ", with " + sus.idle_s + " idle seconds before and " + sus.rest_s + " after. " +
+      (r0 && r1 / r0 < 0.9 ? "The phone started at about " + (r0 / ws).toFixed(0) + " a second and ended at about " + (r1 / ws).toFixed(0) + ", " + Math.round((1 - r1 / r0) * 100) + "% slower."
+        : "The phone held about " + rate.toFixed(0) + " a second from start to finish.") +
+      (temps.length > 1 ? " Its processor went from " + temps[0][1].toFixed(1) + " to " + Math.max.apply(null, temps.map(function (t) { return t[1]; })).toFixed(1) + " \u00b0C." : "");
+  }
+
+  var chart32 = "";
+  if (b32) {
+    rows = [];
+    [["Classical", "classical|attest", "cl"], ["Post-quantum", "pq-768-65|attest", "pq"]].forEach(function (t) {
+      var a = fast[t[1]], b = b32.ops[t[1]];
+      if (!a || !b) return;
+      var v = med(b);
+      rows.push({ h: t[0] });
+      rows.push({ label: "64-bit (" + (D.abi || "") + ")", v: a.median_us, kind: t[2], tip: tipSum("64-bit", a) });
+      rows.push({ label: "32-bit (" + (b32.abi || "") + ")", v: v, kind: t[2], tip: "32-bit: median " + fmt(v) + ", " + (v / a.median_us).toFixed(2) + " times the 64-bit figure" });
+    });
+    chart32 = hbar(rows);
+  }
+
+  var slhRows = ["SLH-DSA-SHA2-128f", "SLH-DSA-SHA2-128s"].filter(function (n) { return XO[n + "|sign"]; }).map(function (n) {
+    return [n, fmt(XO[n + "|sign"].median_us), XO[n + "|verify"] ? fmt(XO[n + "|verify"].median_us) : "", sizes[n] ? num(sizes[n].signature) + " bytes" : ""];
+  });
+  var sizeRows = Object.keys(sizes).filter(function (n) { return sizes[n].public_key != null; }).map(function (n) {
+    var z = sizes[n], other = z.ciphertext != null ? z.ciphertext : z.signature;
+    return [n, num(z.public_key) + " bytes", other != null ? num(other) + " bytes" : ""];
+  });
+  var fullRows = Object.keys(fast).map(function (k) {
+    var o = fast[k];
+    return [k, fmt(o.median_us), fmt(o.min_run_median_us) + " to " + fmt(o.max_run_median_us) + " (runs)", fmt(o.p99_us), o.runs + " runs" + (B.iterations ? " of " + num(B.iterations) : "")];
+  }).concat(Object.keys(XO).map(function (k) {
+    var o = XO[k];
+    return [k, fmt(o.median_us), fmt(o.p05_us) + " to " + fmt(o.p95_us), fmt(o.p99_us), num(o.n)];
+  }));
+
+  var run0 = (R.runs || [])[0] || {}, checks = [];
+  checks.push(["Calls timed", num(calls)]);
+  if (X) checks.push(["Operations skipped", (X.skipped || []).length + " of the extended ones"]);
+  if (pq && pq.runs > 1) checks.push(["Run-to-run spread of the headline figure", Math.round((pq.max_run_median_us - pq.min_run_median_us) / pq.median_us * 100) + "% across " + pq.runs + " runs"]);
+  if (B.battery_saver != null) checks.push(["Battery saver", B.battery_saver ? "on: the figures are slower than this phone can do" : "off"]);
+  if (B.battery_level != null) checks.push(["Battery", B.battery_level + "%" + (run0.battery_temp_c_before != null ? ", " + run0.battery_temp_c_before + " \u00b0C at the start" : "")]);
+  if (run0.cpu_temp_c_before != null) checks.push(["Processor before the first run", run0.cpu_temp_c_before + " \u00b0C" + (run0.thermal_status_before != null ? ", thermal status " + run0.thermal_status_before + " (0 is normal)" : "")]);
+  var khz = loadW.map(function (x) { return x.cpu_khz; }).filter(Boolean);
+  if (khz.length) {
+    var kmin = Math.min.apply(null, khz), kmax = Math.max.apply(null, khz);
+    checks.push(["Clock under sustained load", kmin === kmax ? (kmax / 1e6).toFixed(2) + " GHz throughout" : (kmin / 1e6).toFixed(2) + " to " + (kmax / 1e6).toFixed(2) + " GHz"]);
+  }
+  if (B.clock_res_ns != null) checks.push(["Timer resolution", B.clock_res_ns + " ns"]);
+  if (B.openssl) checks.push(["Library", B.openssl]);
+  if (B.max_rss_kb) checks.push(["Peak memory of the benchmark", (B.max_rss_kb / 1024).toFixed(1) + " MB"]);
+  if (B.binary_sha256) checks.push(["Benchmark program (SHA-256)", String(B.binary_sha256).slice(0, 16) + "\u2026"]);
+  if (R.credit) checks.push(["Measured by", R.credit]);
+
+  var PROFILE = { quick: "quick run", standard: "standard run", thorough: "thorough run", study: "full study" };
+  var meta = ["Android " + (D.android_release || "?")];
+  if (chip) meta.push(chip);
+  if (coresTxt) meta.push(coresTxt);
+  if (D.memory_gb) meta.push(D.memory_gb + " GB of memory");
+  meta.push("measured " + String(R.created_utc || "").slice(0, 10) + " with PocketLattice " + (R.tool_version || ""));
+
+  var htmlOut = '<p class="meta">PocketLattice \u00b7 ' + esc(PROFILE[R.profile] || "report") + " \u00b7 report for one phone</p>" +
+    (R.demo ? '<p class="flag">Demonstration data, not a measurement of a real phone</p>' : "") +
+    "<h1>" + esc(name) + "</h1>" +
+    '<p class="meta">' + esc(meta.join(" \u00b7 ")) + "</p>" +
+    '<p class="note">' + (hidden ? "The maker, model and chipset were left out by the person who measured. " : "") + "Every figure is a median unless it says otherwise. Hover over a bar or a point for the spread.</p>" +
+    '<div class="tiles">' + tiles.map(function (t) { return '<div class="tile"><span>' + esc(t[0]) + "</span><b>" + esc(t[1]) + "</b><small>" + esc(t[2]) + "</small></div>"; }).join("") + "</div>" +
+    card("What one protected request costs", "Signing a request of " + (B.body_bytes || 256) + " bytes with ML-DSA-65 and sealing it for the server with ML-KEM-768, against the same steps with ECDSA P-256 and X25519, on each kind of core.",
+      chartAttest && legend(hy ? ["cl", "pq", "hy"] : ["cl", "pq"]) + chartAttest) +
+    card("An idle app pays more", "Benchmarks call an operation back to back, which keeps the processor at full clock. An app that sends a request now and then finds the processor slowed down, so each call takes longer. Here the calls come a quarter of a second apart.",
+      chartSparse && legend(["cl", "pq"]) + chartSparse) +
+    card("Key exchange, step by step", "Measured " + onCore + ".", chartKem && legend(kemHy ? ["cl", "pq", "hy"] : ["cl", "pq"]) + chartKem) +
+    card("Signatures, step by step", "Measured " + onCore + ".", chartSig && legend(sigHy ? ["cl", "pq", "hy"] : ["cl", "pq"]) + chartSig) +
+    card("The three security levels", "What moving from the smallest to the largest parameter set costs on this phone.", chartLevels) +
+    card("A full TLS 1.3 handshake", "Both ends run on the phone, with a chain of three certificates and no network, so this is processor time only. The bar is the phone's side; beside it, the bytes that cross the wire in both directions.",
+      chartTls && legend(["cl", "hy", "pq"]) + chartTls) +
+    card("A minute without a pause", susSub, susBody) +
+    card("The same code built as 32-bit", "Many apps still ship 32\u2011bit libraries. The benchmark is run a second time as 32\u2011bit code on the same core.", chart32 && legend(["cl", "pq"]) + chart32) +
+    card("Hash-based signatures", "SLH-DSA is the conservative fallback. It is far slower to sign with, which is why it is timed with fewer calls.", slhRows.length ? table(["Scheme", "Signing", "Checking", "Signature"], slhRows) : "") +
+    card("Sizes", "What has to be stored or sent.", sizeRows.length ? table(["Scheme", "Public key", "Ciphertext or signature"], sizeRows) : "") +
+    card("How far to trust this run", "The conditions PocketLattice recorded, so that a reader can judge the figures.", "<dl>" + checks.map(function (c) { return "<dt>" + esc(c[0]) + "</dt><dd>" + esc(c[1]) + "</dd>"; }).join("") + "</dl>") +
+    card("Every figure", "The numbers behind the charts.", "<details><summary>Show the table of all " + fullRows.length + " operations</summary>" + table(["Operation", "Median", "Middle 90%, or range of run medians", "99th percentile", "Calls"], fullRows) + "</details>") +
+    '<section class="card noprint"><h2>The measurements are inside this page</h2><p class="sub">Every timing is stored in this file, so sending the page sends the data. You can also save the data on its own.</p><button id="saveData" type="button">Save the data file (.json)</button></section>';
+
+  document.title = name + ": PocketLattice report";
+  document.getElementById("page").innerHTML = htmlOut;
+
+  document.getElementById("saveData").addEventListener("click", function () {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(R)], { type: "application/json" }));
+    a.download = "pocketlattice-" + String(R.run_id || "results").slice(0, 8) + ".json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  });
+  var tip = document.getElementById("tip");
+  document.addEventListener("mousemove", function (e) {
+    var g = e.target.closest ? e.target.closest("[data-tip]") : null;
+    if (!g || !g.getAttribute("data-tip")) { tip.style.display = "none"; return; }
+    tip.textContent = g.getAttribute("data-tip"); tip.style.display = "block";
+    var w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.min(window.innerWidth - w - 8, e.clientX + 14) + "px";
+    tip.style.top = (e.clientY + h + 24 > window.innerHeight ? e.clientY - h - 12 : e.clientY + 16) + "px";
+  });
+  window.addEventListener("scroll", function () { tip.style.display = "none"; }, true);
+})();
+</script>
+</body>
+</html>

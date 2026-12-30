@@ -430,6 +430,8 @@
     $("fileInfo").textContent = `${R.runs.length} runs · ${calls.toLocaleString("en")} timed calls · about ${Math.round(JSON.stringify(R).length / 1024)} KB`;
     $("downloadBtn").href = "/api/result/download?t=" + encodeURIComponent(TOKEN);
     $("downloadBtn").setAttribute("download", S.file);
+    $("reportBtn").href = "/api/result/report?t=" + encodeURIComponent(TOKEN);
+    $("reportBtn").setAttribute("download", (S.file || "pocketlattice.json").replace(/\.json$/, "") + ".html");
     $("peekPre").textContent = JSON.stringify(R, (k, v) => (k === "samples_ns" && Array.isArray(v) ? `[${v.length} timings in nanoseconds]` : v), 2);
     $("creditInput").value = R.credit || "";
     drawCard();
@@ -443,7 +445,7 @@
       issue.hidden = false;
     }
     if (cfg.contact_email) { mail.href = "mailto:" + cfg.contact_email + "?subject=" + encodeURIComponent("PocketLattice results: " + name) + "&body=" + encodeURIComponent("The results file is attached.\n"); mail.hidden = false; }
-    $("sendText").textContent = cfg.repo_url || cfg.contact_email ? "Download the file first, then attach it. Nothing is sent until you do." : "Send the downloaded file to the person who invited you to measure.";
+    $("sendText").textContent = cfg.repo_url || cfg.contact_email ? "Download the file first, then attach it. Nothing is sent until you do." : "Send the downloaded file, or the report page, to the person who invited you to measure.";
   }
   function drawCard() {
     const R = S.result; if (!R) return;

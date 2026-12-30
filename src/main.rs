@@ -6,6 +6,7 @@
 
 mod adb;
 mod probe;
+mod report;
 mod run;
 mod util;
 
@@ -13,6 +14,7 @@ use adb::Adb;
 use run::Run;
 use serde_json::{json, Value};
 use std::io::Read;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -70,7 +72,8 @@ USAGE
     pocketlattice --demo             no phone needed: replay a recorded run
     pocketlattice --hide-model       never show or save the phone's maker and model
     pocketlattice --study            start with the full study selected (about 10 minutes a phone)
-    pocketlattice validate <file>... check results files
+    pocketlattice validate <file>... check results files or report pages
+    pocketlattice report <file> [out] turn a results file into a one-page report
     pocketlattice site <dir> <out>   build the public gallery page from a folder of results files
     pocketlattice reference <dir> <file>  rebuild the in-app comparison list from that folder
     pocketlattice --port 9000 --no-open
@@ -90,6 +93,12 @@ fn main() {
     }
     if args.first().map(String::as_str) == Some("validate") {
         std::process::exit(validate_files(&args[1..]));
+    }
+    if args.first().map(String::as_str) == Some("report") {
+        std::process::exit(match write_report(args.get(1).map(String::as_str), args.get(2).map(String::as_str)) {
+            Ok(out) => { println!("written {out}"); 0 }
+            Err(why) => { eprintln!("{why}"); 1 }
+        });
     }
     if args.first().map(String::as_str) == Some("reference") {
         std::process::exit(match build_reference(args.get(1).map(String::as_str).unwrap_or("community"), args.get(2).map(String::as_str).unwrap_or("reference/devices.json")) {
@@ -157,15 +166,29 @@ fn validate_files(files: &[String]) -> i32 {
     }
     let mut bad = 0;
     for f in files {
-        let checked = std::fs::read_to_string(f).map_err(|e| e.to_string())
-            .and_then(|s| serde_json::from_str::<Value>(&s).map_err(|e| format!("not valid JSON: {e}")))
-            .and_then(|v| run::validate(&v));
+        let checked = report::read(f).and_then(|v| run::validate(&v));
         match checked {
             Ok(summary) => println!("ok    {f}\n      {summary}"),
             Err(why) => { bad += 1; println!("FAIL  {f}\n      {why}"); }
         }
     }
     if bad > 0 { 1 } else { 0 }
+}
+
+/// Writes the report page for a results file next to it, or to `out`.
+fn write_report(file: Option<&str>, out: Option<&str>) -> Result<String, String> {
+    let file = file.ok_or("usage: pocketlattice report <file> [out.html]")?;
+    let result = report::read(file)?;
+    run::validate(&result)?;
+    let out = match out {
+        Some(o) => o.to_string(),
+        None => Path::new(file).with_extension("html").to_string_lossy().into_owned(),
+    };
+    if Path::new(&out) == Path::new(file) {
+        return Err("the report would overwrite the file it is made from; give another name".into());
+    }
+    std::fs::write(&out, report::build(&result)).map_err(|e| format!("could not write {out}: {e}"))?;
+    Ok(out)
 }
 
 /// "Acme" + "Acme X1" should read "Acme X1".
@@ -333,13 +356,17 @@ fn handle(app: &App, mut req: Request) {
     }
 
     // The download is a plain link, so its token travels in the query string.
-    if is_get && path == "/api/result/download" {
+    if is_get && (path == "/api/result/download" || path == "/api/result/report") {
         if !util::same(&query_value(&query, "t").unwrap_or_default(), &app.token) {
             return send_json(req, 401, json!({"error": "unauthorised"}));
         }
         let run = app.run.lock().unwrap().clone();
         let found = run.and_then(|r| { let res = r.result.lock().unwrap().clone(); let file = r.file.lock().unwrap().clone(); res.zip(file) });
         return match found {
+            Some((result, file)) if path == "/api/result/report" => {
+                let name = format!("{}.html", file.trim_end_matches(".json"));
+                respond(req, 200, report::build(&result).into_bytes(), "text/html; charset=utf-8", &[("Content-Disposition", format!("attachment; filename=\"{name}\""))])
+            }
             Some((result, file)) => respond(req, 200, serde_json::to_vec_pretty(&result).unwrap_or_default(), "application/json", &[("Content-Disposition", format!("attachment; filename=\"{file}\""))]),
             None => send_json(req, 404, json!({"error": "no result"})),
         };

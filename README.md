@@ -56,7 +56,7 @@ Rather not name your phone? Switch on **Hide this phone's model name** on the Co
 | **1. Connect.** Turn on USB debugging and plug the phone in. PocketLattice checks each item and, if your computer lacks Android's `adb` tool, offers to fetch it from Google. | ![Connect](docs/connect.png) |
 | **2. Measure.** Every timed call arrives as a dot. You watch the post-quantum signature's slow tail appear. | ![Measure](docs/measure.png) |
 | **3. Results.** Post-quantum against classical, operation by operation, and where your phone stands. | ![Results](docs/results.png) |
-| **4. Share.** Read the results file, download it (as JSON, or as a spreadsheet), save a picture of the result, and send the file back if you are happy to. | ![Share](docs/share.png) |
+| **4. Share.** Read the results file, download it (as JSON, as a report page, or as a spreadsheet), save a picture of the result, and send the file back if you are happy to. | ![Share](docs/share.png) |
 
 ## What happens on your phone
 
@@ -69,6 +69,21 @@ Rather not name your phone? Switch on **Hide this phone's model name** on the Co
 
 The phone is not rooted, no app is installed and no setting is changed. When you are done, switch
 USB debugging off again; PocketLattice reminds you.
+
+## The report
+
+Every run can also be saved as a report: one page for one phone, with the headline figures, a chart
+for each part of the measurement, the conditions the run was made under, and a table of every
+operation. It is a single `.html` file that opens in any browser, on or off the internet, and prints
+cleanly.
+
+The measurements themselves are stored inside the page, so sending the report sends the data. The
+person who receives it can read it, check it with `pocketlattice validate report.html`, or save the
+data file from the button at the bottom of the page. To make the report for a results file you
+already have: `pocketlattice report results.json`.
+
+The report holds exactly what the results file holds, no more: with the maker and model hidden, they
+are hidden in the report too.
 
 ## What is in the results file
 
@@ -149,7 +164,8 @@ pocketlattice                     start and open the app in your browser
 pocketlattice --demo              no phone needed: replay a recorded run
 pocketlattice --hide-model        never show or save the phone's maker and model
 pocketlattice --study             start with the full study selected
-pocketlattice validate <file>...  check results files
+pocketlattice validate <file>...  check results files or report pages
+pocketlattice report <file> [out]  turn a results file into a one-page report
 pocketlattice site <dir> <out>    build the gallery page from a folder of results files
 ```
 
@@ -190,7 +206,8 @@ python3 tests/drive.py http://127.0.0.1:8765/ quick /tmp/out.json     # a full r
 * `pocketlattice.config.json` sets where contributors send results; it is compiled into the program.
   With `repo_url` set, the Share step offers a pre-filled results post on that repository; with
   `contact_email` set, an e-mail.
-* To accept a measurement: save the attached file into `community/`, run `pocketlattice validate` on it,
+* To accept a measurement: save the attached file into `community/` (from a report page, use its
+  "Save the data file" button first), run `pocketlattice validate` on it,
   run `pocketlattice reference community reference/devices.json` so the app compares against it, and
   commit. The gallery page rebuilds by itself.
 * To release: push a tag such as `v1.0.0`. CI builds the programs for Windows, macOS and Linux and

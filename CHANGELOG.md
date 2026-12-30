@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0
+
+* **The report.** Step 4 can save the run as a report page: one `.html` file for one phone with the
+  headline figures, every chart, the conditions of the run and a table of all operations. It opens
+  in any browser without the internet and prints cleanly.
+* The measurements are stored inside the report, so one file is enough to send.
+  `pocketlattice validate` accepts report pages, and the page has a button that saves the data file.
+* `pocketlattice report <file> [out]` makes the report for a results file made earlier, by any version.
+
 ## 1.1.1
 
 * Processor and skin temperature, as Android's thermal service reports them, are recorded before each
