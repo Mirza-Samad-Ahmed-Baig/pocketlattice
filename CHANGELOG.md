@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1
+
+* Processor and skin temperature, as Android's thermal service reports them, are recorded before each
+  run and every ten seconds during the sustained-load test. Most phones do not let the debugging
+  shell read their temperature sensors directly, so 1.1.0 recorded only the battery's temperature there.
+* The sustained-load chart shows the processor's temperature when the phone reports it.
+
 ## 1.1.0
 
 * **Full study**, a fourth way to measure (`pocketlattice --study` selects it): every kind of core, every

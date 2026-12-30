@@ -79,7 +79,8 @@ USB debugging off again; PocketLattice reminds you.
 | Memory size, kernel version number, the Android version the model first shipped with, security patch date | Apps, files, photos, messages, location |
 | The time of every measured call | Anything about your computer except its operating system |
 | Battery temperature, level, health and charge cycles, whether battery saver was on, how busy the phone was | |
-| In a full study: clock speed, sensor temperatures and battery current during a minute of load | |
+| Processor and skin temperature, as Android reports them | |
+| In a full study: clock speed, temperatures and battery current during a minute of load | |
 
 The file is plain JSON (`schema: pocketlattice/1`), saved under `results/`. The Share step shows it
 to you in full before you download it. A name to be thanked by is optional.

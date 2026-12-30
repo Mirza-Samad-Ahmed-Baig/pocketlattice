@@ -120,18 +120,12 @@ impl Run {
         digits.parse::<f64>().map(|t| json!(t / 10.0)).unwrap_or(Value::Null)
     }
 
-    /// How busy the phone is (one-minute load average) and Android's own thermal status (0 is "none").
-    fn conditions(&self, adb: &Adb, dev: &str) -> (Value, Value) {
-        let out = adb.shell(dev, "echo \"load:$(cat /proc/loadavg)\"; echo \"thermal:$(dumpsys thermalservice 2>/dev/null | grep -m1 'Thermal Status')\"", Duration::from_secs(10)).stdout;
-        let (mut load, mut thermal) = (Value::Null, Value::Null);
-        for line in out.lines() {
-            if let Some(rest) = line.trim().strip_prefix("load:") {
-                if let Some(v) = rest.split_whitespace().next().and_then(|w| w.parse::<f64>().ok()) { load = json!(v); }
-            } else if let Some(rest) = line.trim().strip_prefix("thermal:") {
-                if let Some(v) = rest.rsplit(':').next().and_then(|w| w.trim().parse::<u64>().ok()) { thermal = json!(v); }
-            }
-        }
-        (load, thermal)
+    /// How busy the phone is (one-minute load average), Android's own thermal status (0 is "none"),
+    /// and the processor and skin temperatures its thermal service reports. Phones rarely let the
+    /// shell read their temperature sensors directly; this service is the way that works.
+    fn conditions(&self, adb: &Adb, dev: &str) -> Map<String, Value> {
+        let out = adb.shell(dev, "echo \"load:$(cat /proc/loadavg)\"; dumpsys thermalservice 2>/dev/null | grep -E 'Thermal Status|Current temperatures from HAL|mName=(CPU|SKIN),'", Duration::from_secs(10)).stdout;
+        parse_conditions(&out)
     }
 
     // ---------------------------------------------------------------- a real phone
@@ -190,7 +184,7 @@ impl Run {
                 self.stopped()?;
                 let mode = m["mode"].as_str().unwrap_or("unpinned");
                 let before = self.battery(adb, dev);
-                let (load, thermal) = self.conditions(adb, dev);
+                let cond = self.conditions(adb, dev);
                 self.emit("run_start", json!({"mode": mode, "cpu": m["cpu"], "rep": rep, "index": done, "total": total, "battery_temp_c": before}));
                 let prefix = m["cpu"].as_u64().map(|c| format!("taskset {:x} ", 1u64 << c)).unwrap_or_default();
                 let script = format!("# pocketlattice:run\ncd {REMOTE_DIR} && {prefix}./pqbench {iterations} {mode}-{rep}");
@@ -202,8 +196,9 @@ impl Run {
                     self.emit("run_end", json!({"mode": mode, "rep": rep, "ok": false, "reason": if err.is_empty() { "no output".to_string() } else { err }}));
                 } else {
                     let mut run = json!({"mode": mode, "cpu": m["cpu"], "rep": rep, "battery_temp_c_before": before, "battery_temp_c_after": after, "ops": ops});
-                    if !load.is_null() { run["load_before"] = load; }
-                    if !thermal.is_null() { run["thermal_status_before"] = thermal; }
+                    for (k, v) in cond {
+                        run[format!("{k}_before")] = v;
+                    }
                     runs.push(run);
                     self.emit("run_end", json!({"mode": mode, "rep": rep, "ok": true, "battery_temp_c": after}));
                 }
@@ -362,6 +357,12 @@ impl Run {
                     Some("skip") => got.skipped.push(Value::Object(msg)),
                     Some("sustain_start") => got.sustain = Some(Value::Object(msg)),
                     Some("sustain") => {
+                        // every fifth window (ten seconds) also ask Android for the processor's temperature
+                        if got.windows.len() % 5 == 0 {
+                            for (k, v) in self.conditions(adb, dev) {
+                                if k.ends_with("_temp_c") || k == "thermal_status" { msg.insert(k, v); }
+                            }
+                        }
                         self.emit("sustain", Value::Object(msg.clone()));
                         got.windows.push(Value::Object(msg));
                     }
@@ -502,6 +503,27 @@ pub fn validate(result: &Value) -> Result<String, String> {
 }
 
 /// One timed operation: the samples are all there, positive, and give the stated median. Returns the number of calls.
+/// Reads the output of the `conditions` command. Temperatures are taken from the live section
+/// ("Current temperatures from HAL"), not from the cached one above it.
+fn parse_conditions(out: &str) -> Map<String, Value> {
+    let mut got = Map::new();
+    let mut live = false;
+    for line in out.lines().map(str::trim) {
+        if let Some(rest) = line.strip_prefix("load:") {
+            if let Some(v) = rest.split_whitespace().next().and_then(|w| w.parse::<f64>().ok()) { got.insert("load".into(), json!(v)); }
+        } else if line.starts_with("Thermal Status") {
+            if let Some(v) = line.rsplit(':').next().and_then(|w| w.trim().parse::<u64>().ok()) { got.insert("thermal_status".into(), json!(v)); }
+        } else if line.starts_with("Current temperatures from HAL") {
+            live = true;
+        } else if live && line.starts_with("Temperature{") {
+            let value = line.split("mValue=").nth(1).and_then(|r| r.split(',').next()).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| *v > -40.0 && *v < 150.0);
+            let key = if line.contains("mName=CPU,") { "cpu_temp_c" } else if line.contains("mName=SKIN,") { "skin_temp_c" } else { continue };
+            if let Some(v) = value { got.entry(key).or_insert(json!((v * 10.0).round() / 10.0)); }
+        }
+    }
+    got
+}
+
 fn check_op(place: &str, name: &str, op: &Value) -> Result<u64, String> {
     let n = op["n"].as_u64().ok_or(format!("{place}, {name}: n is missing"))?;
     let samples = op["samples_ns"].as_array().ok_or(format!("{place}, {name}: samples are missing"))?;
@@ -518,6 +540,14 @@ fn check_op(place: &str, name: &str, op: &Value) -> Result<u64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_load_and_live_temperatures() {
+        let out = "load:1.25 0.80 0.60 2/900 1234\nThermal Status: 1\nCached temperatures:\n\tTemperature{mValue=46.6, mType=0, mName=CPU, mStatus=0}\nCurrent temperatures from HAL:\n\tTemperature{mValue=34.84, mType=0, mName=CPU, mStatus=0}\n\tTemperature{mValue=34.0, mType=3, mName=SKIN, mStatus=0}\n";
+        let c = parse_conditions(out);
+        assert_eq!((c["load"].as_f64(), c["thermal_status"].as_u64(), c["cpu_temp_c"].as_f64(), c["skin_temp_c"].as_f64()), (Some(1.25), Some(1), Some(34.8), Some(34.0)));
+        assert!(parse_conditions("load:\n").is_empty());
+    }
 
     #[test]
     fn the_extended_part_is_checked_too() {

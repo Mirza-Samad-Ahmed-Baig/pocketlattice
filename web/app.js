@@ -277,7 +277,7 @@
     else if (ev.kind === "ext_op") { S.opsSeen++; setProgress(S.opsSeen / total); $("nowDetail").textContent = opLabel(ev.name) + ": " + FL.fmt(ev.median_us); }
     else if (ev.kind === "sustain") {
       S.opsSeen++; setProgress(S.opsSeen / total);
-      const extra = [ev.cpu_khz ? (ev.cpu_khz / 1e6).toFixed(2) + " GHz" : null, ev.battery_temp_dc != null ? (ev.battery_temp_dc / 10).toFixed(1) + " °C" : null].filter(Boolean).join(" · ");
+      const extra = [ev.cpu_khz ? (ev.cpu_khz / 1e6).toFixed(2) + " GHz" : null, ev.cpu_temp_c != null ? "processor " + ev.cpu_temp_c.toFixed(1) + " °C" : ev.battery_temp_dc != null ? (ev.battery_temp_dc / 10).toFixed(1) + " °C" : null].filter(Boolean).join(" · ");
       $("nowDetail").textContent = (ev.phase === "load" ? Math.round(ev.calls / 2).toLocaleString("en") + " requests attested a second" : ev.phase === "idle" ? "Resting first, to read the baseline" : "Resting again, to see it recover") + (extra ? " · " + extra : "");
     }
     else if (ev.kind === "run_end") { if (!ev.ok) toast("One run could not be completed (" + (ev.reason || "no output") + "). PocketLattice continues with the others."); else if (ev.battery_temp_c != null) $("nowTemp").textContent = "Battery " + ev.battery_temp_c.toFixed(1) + " °C"; }
@@ -402,17 +402,18 @@
     const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length, n = Math.max(1, Math.round(10 / win));
     const first = avg(load.slice(0, n).map(rate)), last = avg(load.slice(-n).map(rate)), change = (last - first) / first;
     const fl = load.map((w) => w.cpu_khz).filter((v) => v != null), temps = W.map((w) => w.battery_temp_dc).filter((v) => v != null);
+    const chip = W.map((w) => w.cpu_temp_c).filter((v) => v != null);
     $("sustainSub").textContent = `Requests attested back to back for ${L.load_s} seconds on the ${MODE_SHORT[X.mode] || X.mode}, after ${L.idle_s} idle seconds and before ${L.rest_s} more. ` +
       (Math.abs(change) < 0.05 ? `The phone held about ${Math.round(last).toLocaleString("en")} requests a second from start to finish.`
         : `It started at ${Math.round(first).toLocaleString("en")} requests a second and ended at ${Math.round(last).toLocaleString("en")}, ${Math.abs(Math.round(change * 100))}% ${change < 0 ? "lower" : "higher"}.`) +
       (fl.length && Math.min(...fl) < 0.9 * Math.max(...fl) ? ` The processor's clock fell from ${(Math.max(...fl) / 1e6).toFixed(2)} to ${(Math.min(...fl) / 1e6).toFixed(2)} GHz.` : "") +
-      (temps.length > 1 ? ` The battery went from ${(temps[0] / 10).toFixed(1)} to ${(Math.max(...temps) / 10).toFixed(1)} °C.` : "");
+      (chip.length > 1 ? ` The processor went from ${chip[0].toFixed(1)} to ${Math.max(...chip).toFixed(1)} °C.` : temps.length > 1 ? ` The battery went from ${(temps[0] / 10).toFixed(1)} to ${(Math.max(...temps) / 10).toFixed(1)} °C.` : "");
     const series = (f, phases) => W.filter((w) => !phases || phases.includes(w.phase)).map((w) => ({ x: Math.round(w.t_s), y: f(w) })).filter((d) => d.y != null && isFinite(d.y));
-    const zone = series((w) => (w.zone_max_mc != null ? w.zone_max_mc / 1000 : null)), batt = series((w) => (w.battery_temp_dc != null ? w.battery_temp_dc / 10 : null));
+    const zone = series((w) => (w.cpu_temp_c != null ? w.cpu_temp_c : w.zone_max_mc != null ? w.zone_max_mc / 1000 : null)), batt = series((w) => (w.battery_temp_dc != null ? w.battery_temp_dc / 10 : null));
     FL.lines($("chartSustain"), [
       { title: "Requests attested a second", points: series(rate), fmt: (v) => Math.round(v).toLocaleString("en") },
       { title: "Clock of the core it ran on", points: series((w) => (w.cpu_khz != null ? w.cpu_khz / 1e6 : null)), fmt: (v) => v.toFixed(2) + " GHz" },
-      zone.length > 1 ? { title: "Hottest sensor", points: zone, fmt: (v) => v.toFixed(1) + " °C", zero: false } : { title: "Battery temperature", points: batt, fmt: (v) => v.toFixed(1) + " °C", zero: false },
+      zone.length > 1 ? { title: chip.length > 1 ? "Processor temperature" : "Hottest sensor", points: zone, fmt: (v) => v.toFixed(1) + " °C", zero: false } : { title: "Battery temperature", points: batt, fmt: (v) => v.toFixed(1) + " °C", zero: false },
     ], [{ from: 0, to: L.idle_s, label: "idle", shade: true }, { from: L.idle_s, to: L.idle_s + L.load_s, label: "under load" }, { from: L.idle_s + L.load_s, to: L.idle_s + L.load_s + L.rest_s, label: "idle", shade: true }],
       { aria: "Line charts of requests per second, processor clock and temperature during the sustained-load test" });
   }

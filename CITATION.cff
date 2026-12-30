@@ -13,7 +13,7 @@ authors:
 repository-code: "https://github.com/Mirza-Samad-Ahmed-Baig/pocketlattice"
 url: "https://mirza-samad-ahmed-baig.github.io/pocketlattice/"
 license: Apache-2.0
-version: "1.1.0"
+version: "1.1.1"
 date-released: "2026-12-30"
 keywords:
   - post-quantum cryptography
